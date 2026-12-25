@@ -10,7 +10,7 @@ from typing import Any
 from evalcore import ResponseCache, Usage
 
 from text2sql.llm import AsyncLoggedClient, billed_output_tokens
-from text2sql.retry import Pacer, call_with_retries
+from text2sql.retry import Pacer, QuotaExhausted, call_with_retries
 
 DIALECT_NAMES = {"sqlite": "SQLite", "duckdb": "DuckDB"}
 
@@ -76,6 +76,8 @@ class SqlGenerator:
         self.sampling = dict(sampling or {})
         self.pacer = pacer
         self.max_attempts = max_attempts
+        # Once a quota is exhausted, fail every later call without hitting the API.
+        self._quota_error: QuotaExhausted | None = None
 
     def _usage(self, value: Mapping[str, Any]) -> Usage:
         in_tok = value.get("input_tokens")
@@ -102,11 +104,17 @@ class SqlGenerator:
                 finish_reason=hit.get("finish_reason"),
                 reasoning_tokens=hit.get("reasoning_tokens", 0),
             )
-        attempted = await call_with_retries(
-            lambda: self.client.chat(**request, tags=tags),
-            pacer=self.pacer,
-            max_attempts=self.max_attempts,
-        )
+        if self._quota_error is not None:
+            raise QuotaExhausted(f"skipped: {self._quota_error}")
+        try:
+            attempted = await call_with_retries(
+                lambda: self.client.chat(**request, tags=tags),
+                pacer=self.pacer,
+                max_attempts=self.max_attempts,
+            )
+        except QuotaExhausted as e:
+            self._quota_error = e
+            raise
         response = attempted.value
         latency_ms = round(attempted.latency_ms, 2)
         text = response.choices[0].message.content or ""

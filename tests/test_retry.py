@@ -97,6 +97,15 @@ def test_daily_quota_fails_fast(sleeps: list[float]) -> None:
     assert calls == 1 and not sleeps
 
 
+def test_long_server_delay_fails_instead_of_sleeping(sleeps: list[float]) -> None:
+    async def wait_hours() -> str:
+        raise _rate_limit({}, {"retry-after": "39204"})
+
+    with pytest.raises(QuotaExhausted):
+        asyncio.run(call_with_retries(wait_hours, max_delay_s=120))
+    assert not sleeps
+
+
 def test_gives_up_after_max_attempts(sleeps: list[float]) -> None:
     async def always() -> str:
         raise _rate_limit({})

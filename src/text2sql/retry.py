@@ -123,6 +123,10 @@ async def call_with_retries[T](
                 raise QuotaExhausted(f"daily quota exhausted: {e}") from e
             if attempt == max_attempts:
                 raise
+            if info.delay_s is not None and info.delay_s > max_delay_s:
+                raise QuotaExhausted(
+                    f"server asks to wait {info.delay_s:.0f}s (> {max_delay_s:.0f}s cap): {e}"
+                ) from e
             backoff = min(max_delay_s, base_delay_s * 2 ** (attempt - 1))
             delay = max(info.delay_s or 0.0, backoff) * random.uniform(1.0, 1.25)
             waited += delay

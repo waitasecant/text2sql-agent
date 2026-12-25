@@ -11,6 +11,7 @@ from openai import AsyncOpenAI
 from text2sql.eval_task import ExecutionAccuracyScorer, Text2SqlTask
 from text2sql.generate import SqlGenerator, extract_sql
 from text2sql.llm import AsyncLoggedClient, Price, PriceTable
+from text2sql.retry import QuotaExhausted
 
 
 @pytest.mark.parametrize(
@@ -69,6 +70,32 @@ def test_generator_caches_and_prices_cached_hits(tmp_path: Path) -> None:
     assert (first.cached, second.cached) == (False, True)
     assert first.sql == second.sql == "SELECT 1"
     assert second.usage.cost_usd == first.usage.cost_usd == pytest.approx((100 + 20) / 1e6)
+
+
+def test_generator_stops_calling_api_after_daily_quota(tmp_path: Path) -> None:
+    calls = 0
+    body = [{"error": {"details": [{"violations": [{"quotaId": "RequestsPerDay-FreeTier"}]}]}}]
+
+    def handler(req: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(429, json=body)
+
+    client = AsyncOpenAI(
+        api_key="x",
+        base_url="http://llm.test/v1",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+        max_retries=0,
+    )
+    gen = SqlGenerator(
+        AsyncLoggedClient(client, PriceTable({}), "/dev/null"),
+        "m",
+        ResponseCache(tmp_path / "c.sqlite"),
+    )
+    for q in ("q1", "q2", "q3"):
+        with pytest.raises(QuotaExhausted):
+            asyncio.run(gen.generate([{"role": "user", "content": q}]))
+    assert calls == 1
 
 
 @pytest.fixture
