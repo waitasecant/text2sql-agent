@@ -42,7 +42,10 @@ CATEGORIES = {
 
 
 class _Literal(str):
-    pass
+    """Multi-line string dumped as a YAML block. Trailing spaces would force a quoted style."""
+
+    def __new__(cls, s: str) -> _Literal:
+        return super().__new__(cls, "\n".join(line.rstrip() for line in s.splitlines()) + "\n")
 
 
 yaml.add_representer(
@@ -76,8 +79,8 @@ def cmd_sample(args: argparse.Namespace) -> None:
                 "tags": list(case.tags),
                 "question": case.input["question"],
                 "evidence": case.input.get("evidence") or "",
-                "gold_sql": _Literal(case.expected["sql"].strip() + "\n"),
-                "pred_sql": _Literal((rec.get("sql") or "").strip() + "\n"),
+                "gold_sql": _Literal(case.expected["sql"].strip()),
+                "pred_sql": _Literal((rec.get("sql") or "").strip()),
                 "comparator": (rec.get("score_details") or {}).get("reason"),
                 "pred_error": rec.get("pred_error"),
                 "gold_preview": [[str(v)[:60] for v in row] for row in gold.rows[:5]],
