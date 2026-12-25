@@ -6,8 +6,8 @@ import httpx2
 import pytest
 from openai import AsyncOpenAI, InternalServerError, OpenAI
 
-from template_pkg.costs import summarize
-from template_pkg.llm import AsyncLoggedClient, LoggedClient, Price, PriceTable
+from text2sql.costs import summarize
+from text2sql.llm import AsyncLoggedClient, LoggedClient, Price, PriceTable
 
 PRICES = PriceTable({"m": Price(input=1.0, output=2.0, cached_input=0.5)}, as_of="2026-01-01")
 

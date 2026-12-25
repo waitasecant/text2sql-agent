@@ -1,7 +1,7 @@
 [project]
-name = "template-pkg"
+name = "text2sql-agent"
 version = "0.1.0"
-description = "Project template: eval-first ML/LLM project with cost logging"
+description = "Talk to your Lakehouse: a Text2SQL analytics agent with execution-based evals"
 readme = "README.md"
 authors = [
     { name = "Himanshu", email = "waitasecant@gmail.com" }
@@ -9,17 +9,29 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=2.0.1",
+    "evalcore",
     "openai>=3.76.1",
     "pyyaml>=6.0.5",
+    "sqlglot>=30.41.0",
 ]
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+module-name = "text2sql"
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+evalcore = { workspace = true }
+
 [dependency-groups]
 dev = [
     "httpx2>=2.18.2",
+    "import-linter>=2.18",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
@@ -33,12 +45,21 @@ line-length = 100
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
+include = ["src", "tests", "scripts", "packages"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
+testpaths = ["tests", "packages/evalcore/tests"]
+addopts = "-q --import-mode=importlib"
+
+[tool.importlinter]
+root_packages = ["text2sql", "evalcore"]
+
+[[tool.importlinter.contracts]]
+name = "evalcore stays generic (no project imports)"
+type = "forbidden"
+source_modules = ["evalcore"]
+forbidden_modules = ["text2sql"]

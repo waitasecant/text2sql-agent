@@ -13,4 +13,4 @@ COPY config ./config
 RUN uv sync --locked --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
-CMD ["python", "-c", "import template_pkg; print('template_pkg ready')"]
+CMD ["python", "-c", "import text2sql; print('text2sql ready')"]

@@ -1,0 +1,26 @@
+# BIRD dev, zero-shot baseline (M1). Model and endpoint come from the environment:
+#   LLM_BASE_URL, LLM_MODEL (and LLM_API_KEY for hosted APIs; see .env.example).
+# Run:  uv run evalcore run evals/configs/bird_dev.yaml --name bird-test-<model>-zeroshot
+# Build the dataset first: scripts/fetch_bird.py && scripts/make_bird_cases.py
+name: bird-dev-zeroshot
+dataset: data/evals/bird_dev.jsonl
+splits: [test]
+task: text2sql.eval_task:build_task
+task_params:
+  engine: sqlite
+  db_path: data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite
+  model: ${LLM_MODEL}
+  base_url: ${LLM_BASE_URL}
+  use_evidence: true
+  sample_rows: 3
+  sampling: {temperature: 0, max_tokens: 512}
+  pred_timeout_s: 30
+  max_rows: 100000
+scorer: text2sql.eval_task:build_scorer
+scorer_params:
+  engine: sqlite
+  db_path: data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite
+  gold_timeout_s: 300
+  max_rows: 100000
+metrics: [ex_bird, ex_strict, executed]
+concurrency: 8

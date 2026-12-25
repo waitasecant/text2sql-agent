@@ -1,0 +1,21 @@
+[project]
+name = "evalcore"
+version = "0.1.0"
+description = "Small, generic LLM eval core: JSONL cases, async runner, response cache, DuckDB results, paired statistics"
+readme = "README.md"
+authors = [
+    { name = "Himanshu", email = "waitasecant@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.1",
+    "numpy>=2.0",
+    "pyyaml>=6.0.5",
+]
+
+[project.scripts]
+evalcore = "evalcore.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"

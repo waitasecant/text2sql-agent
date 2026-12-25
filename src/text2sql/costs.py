@@ -1,4 +1,4 @@
-"""Summarise the LLM call log: `uv run python -m template_pkg.costs [log_path]`."""
+"""Summarise the LLM call log: `uv run python -m text2sql.costs [log_path]`."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 import duckdb
 
-from template_pkg.llm import DEFAULT_LOG_PATH
+from text2sql.llm import DEFAULT_LOG_PATH
 
 _SUMMARY_SQL = """
 SELECT

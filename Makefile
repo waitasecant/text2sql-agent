@@ -32,4 +32,4 @@ down:
 	docker compose down
 
 costs:
-	uv run python -m template_pkg.costs
+	uv run python -m text2sql.costs

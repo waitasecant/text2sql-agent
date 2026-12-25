@@ -1,0 +1,25 @@
+# Own TPC-DS business question set, zero-shot baseline (M1). No business definitions are given
+# to the model at M1 (see docs/tpcds-business-definitions.md); M2 adds them via the semantic layer.
+# Build the database first: scripts/make_tpcds.py
+name: tpcds-zeroshot
+dataset: evals/datasets/tpcds.jsonl
+splits: [test]
+task: text2sql.eval_task:build_task
+task_params:
+  engine: duckdb
+  db_path: data/tpcds/tpcds.duckdb
+  model: ${LLM_MODEL}
+  base_url: ${LLM_BASE_URL}
+  use_evidence: true
+  sample_rows: 3
+  sampling: {temperature: 0, max_tokens: 512}
+  pred_timeout_s: 30
+  max_rows: 100000
+scorer: text2sql.eval_task:build_scorer
+scorer_params:
+  engine: duckdb
+  db_path: data/tpcds/tpcds.duckdb
+  gold_timeout_s: 300
+  max_rows: 100000
+metrics: [ex_bird, ex_strict, executed]
+concurrency: 4
