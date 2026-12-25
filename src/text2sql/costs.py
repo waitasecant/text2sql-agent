@@ -23,7 +23,7 @@ SELECT
     round(quantile_cont(latency_ms, 0.5), 1) AS p50_ms,
     round(quantile_cont(latency_ms, 0.95), 1) AS p95_ms,
     round(quantile_cont(ttft_ms, 0.5), 1) AS ttft_p50_ms
-FROM read_json_auto($path, format = 'newline_delimited')
+FROM read_json_auto($path, format = 'newline_delimited', ignore_errors = true)
 GROUP BY ALL
 ORDER BY cost_usd DESC NULLS LAST, calls DESC
 """

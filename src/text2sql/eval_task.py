@@ -6,8 +6,11 @@ Config params (shared by task and scorer):
     max_rows: row cap for both predicted and gold results (default 100000)
 Task-only params:
     model, base_url, api_key_env (default LLM_API_KEY), use_evidence (default true),
-    sample_rows (default 3), sampling (dict, default {temperature: 0, max_tokens: 512}),
-    pred_timeout_s (default 30), cache_path, cache_mode (use|refresh|off), prices_path
+    sample_rows (default 3), sampling (dict, default {temperature: 0, max_tokens: 512};
+    thinking models need a larger max_tokens because thinking counts against it),
+    pred_timeout_s (default 30), cache_path, cache_mode (use|refresh|off), prices_path,
+    rpm (client-side request pacing, default none), max_attempts (default 8),
+    request_timeout_s (default 180)
 Scorer-only params:
     gold_timeout_s (default 300), gold_cache_path
 """
@@ -32,6 +35,7 @@ from text2sql.compare import bird_official_match, is_ordered, strict_match
 from text2sql.engines import DuckDBEngine, ExecResult, SQLiteEngine, open_engine
 from text2sql.generate import SqlGenerator, build_messages
 from text2sql.llm import AsyncLoggedClient, PriceTable
+from text2sql.retry import Pacer
 from text2sql.schema import render_schema
 
 DEFAULT_SAMPLING = {"temperature": 0, "max_tokens": 512}
@@ -67,7 +71,12 @@ class Text2SqlTask:
         if client is None:
             api_key = os.environ.get(params.get("api_key_env", "LLM_API_KEY"), "EMPTY")
             client = AsyncLoggedClient(
-                AsyncOpenAI(base_url=params["base_url"], api_key=api_key, timeout=180),
+                AsyncOpenAI(
+                    base_url=params["base_url"],
+                    api_key=api_key,
+                    timeout=params.get("request_timeout_s", 180),
+                    max_retries=0,  # text2sql.retry handles retries, pacing and quota errors
+                ),
                 PriceTable.load(params.get("prices_path", "config/prices.yaml")),
                 tags={"project": "text2sql", "component": "eval"},
             )
@@ -76,7 +85,12 @@ class Text2SqlTask:
             params.get("cache_mode", "use"),
         )
         self.generator = SqlGenerator(
-            client, params["model"], self.cache, params.get("sampling", DEFAULT_SAMPLING)
+            client,
+            params["model"],
+            self.cache,
+            params.get("sampling", DEFAULT_SAMPLING),
+            pacer=Pacer(params.get("rpm")),
+            max_attempts=params.get("max_attempts", 8),
         )
         self._schemas: dict[str, str] = {}
 
@@ -106,6 +120,10 @@ class Text2SqlTask:
             "sql": gen.sql,
             "raw_text": gen.text[:4000],
             "llm_latency_ms": gen.llm_latency_ms,
+            "finish_reason": gen.finish_reason,
+            "reasoning_tokens": gen.reasoning_tokens,
+            "llm_attempts": gen.attempts,
+            "retry_wait_s": gen.retry_wait_s,
             "pred_ok": pred.ok,
             "pred_error_kind": pred.error_kind,
             "pred_error": pred.error,
@@ -116,7 +134,12 @@ class Text2SqlTask:
             "validation": pred.validation,
         }
         return TaskResult(
-            output=Text2SqlOutput(gen.sql, pred), record=record, usage=gen.usage, cached=gen.cached
+            output=Text2SqlOutput(gen.sql, pred),
+            record=record,
+            usage=gen.usage,
+            cached=gen.cached,
+            # Generation (last attempt only, no back-off waits) + execution.
+            latency_ms=gen.llm_latency_ms + pred.elapsed_ms,
         )
 
     def close(self) -> None:

@@ -1,6 +1,6 @@
 """evalcore CLI.
 
-  evalcore run CONFIG [--limit N] [--name NAME] [--set key=value ...]
+  evalcore run CONFIG [--limit N] [--name NAME] [--set key=value ...] [--resume RUN]
   evalcore runs
   evalcore summary RUN [--by TAG_PREFIX]
   evalcore compare RUN_A RUN_B [--metric NAME]
@@ -64,15 +64,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("warning: uncommitted changes; this run is not reproducible from git_sha")
 
     with ResultsDB(args.db) as db:
-        run_id = db.start_run(
-            name=cfg.name,
-            config=cfg.as_dict(),
-            config_hash=cfg.config_hash(),
-            git_sha=sha,
-            git_dirty=dirty,
-            n_cases=len(cases),
-        )
-        print(f"run {run_id}: {cfg.name}, {len(cases)} cases, concurrency {cfg.concurrency}")
+        if args.resume:
+            run_id = db.resolve(args.resume)
+            if db.run_config_hash(run_id) != cfg.config_hash():
+                print(
+                    f"config hash differs from run {run_id}; refusing to mix results",
+                    file=sys.stderr,
+                )
+                return 1
+            completed = db.completed_case_ids(run_id)
+            cases = [c for c in cases if c.id not in completed]
+            db.delete_cases(run_id, [c.id for c in cases])
+            print(f"resuming run {run_id}: {len(completed)} done, {len(cases)} to (re)run")
+        else:
+            run_id = db.start_run(
+                name=cfg.name,
+                config=cfg.as_dict(),
+                config_hash=cfg.config_hash(),
+                git_sha=sha,
+                git_dirty=dirty,
+                n_cases=len(cases),
+            )
+            print(f"run {run_id}: {cfg.name}, {len(cases)} cases, concurrency {cfg.concurrency}")
         done = 0
         errors = 0
         start = time.perf_counter()
@@ -179,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int)
     p.add_argument("--name")
     p.add_argument("--set", action="append", metavar="KEY=VALUE", help="override config keys")
+    p.add_argument(
+        "--resume", metavar="RUN", help="re-run only the failed or missing cases of an earlier run"
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("runs", help="list recent runs")

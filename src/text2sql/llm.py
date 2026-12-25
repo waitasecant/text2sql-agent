@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import yaml
-from openai import AsyncOpenAI, OpenAI
+from openai import APIStatusError, AsyncOpenAI, OpenAI
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from openai.types.completion_usage import CompletionUsage
 
@@ -75,6 +75,7 @@ class CallRecord:
     input_tokens: int | None = None
     cached_input_tokens: int | None = None
     output_tokens: int | None = None
+    reasoning_tokens: int | None = None
     cost_usd: float | None = None
     prices_as_of: str | None = None
     error: str | None = None
@@ -96,6 +97,29 @@ class JsonlSink:
 def _cached_tokens(usage: CompletionUsage) -> int:
     details = usage.prompt_tokens_details
     return (details.cached_tokens or 0) if details is not None else 0
+
+
+def _describe_error(error: BaseException) -> str:
+    """Error text for the log, including the raw response body when the SDK couldn't parse it
+    (e.g. Gemini wraps 429 details in a JSON list, so the SDK message is just the status)."""
+    text = f"{type(error).__name__}: {error}"
+    if isinstance(error, APIStatusError):
+        text += f" | body: {error.response.text[:1500]}"
+    return text
+
+
+def billed_output_tokens(
+    prompt_tokens: int, completion_tokens: int, total_tokens: int | None
+) -> int:
+    """Output tokens to bill, including hidden reasoning ("thinking") tokens.
+
+    OpenAI counts reasoning inside ``completion_tokens``. Gemini's OpenAI-compatible API leaves
+    thinking out of ``completion_tokens`` but includes it in ``total_tokens``, and bills it as
+    output. Taking the larger of the two readings is correct for both.
+    """
+    if total_tokens is None:
+        return completion_tokens
+    return max(completion_tokens, total_tokens - prompt_tokens)
 
 
 class _LoggedBase:
@@ -129,17 +153,19 @@ class _LoggedBase:
             latency_ms=round((time.perf_counter() - start) * 1000, 2),
             ttft_ms=ttft_ms,
             prices_as_of=self.prices.as_of,
-            error=None if error is None else f"{type(error).__name__}: {error}",
+            error=None if error is None else _describe_error(error),
             tags={**self.tags, **(tags or {})},
         )
         if usage is not None:
             cached = _cached_tokens(usage)
+            billed = billed_output_tokens(
+                usage.prompt_tokens, usage.completion_tokens, usage.total_tokens
+            )
             record.input_tokens = usage.prompt_tokens
             record.cached_input_tokens = cached
-            record.output_tokens = usage.completion_tokens
-            record.cost_usd = self.prices.cost(
-                model, usage.prompt_tokens, usage.completion_tokens, cached
-            )
+            record.output_tokens = billed
+            record.reasoning_tokens = billed - usage.completion_tokens
+            record.cost_usd = self.prices.cost(model, usage.prompt_tokens, billed, cached)
         self.sink.write(record)
         return record
 

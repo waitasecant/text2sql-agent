@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import re
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from evalcore import ResponseCache, Usage
 
-from text2sql.llm import AsyncLoggedClient
+from text2sql.llm import AsyncLoggedClient, billed_output_tokens
+from text2sql.retry import Pacer, call_with_retries
 
 DIALECT_NAMES = {"sqlite": "SQLite", "duckdb": "DuckDB"}
 
@@ -53,6 +53,10 @@ class Generation:
     usage: Usage
     cached: bool
     llm_latency_ms: float
+    finish_reason: str | None = None
+    reasoning_tokens: int = 0
+    attempts: int = 0
+    retry_wait_s: float = 0.0
 
 
 class SqlGenerator:
@@ -62,11 +66,16 @@ class SqlGenerator:
         model: str,
         cache: ResponseCache,
         sampling: Mapping[str, Any] | None = None,
+        *,
+        pacer: Pacer | None = None,
+        max_attempts: int = 8,
     ) -> None:
         self.client = client
         self.model = model
         self.cache = cache
         self.sampling = dict(sampling or {})
+        self.pacer = pacer
+        self.max_attempts = max_attempts
 
     def _usage(self, value: Mapping[str, Any]) -> Usage:
         in_tok = value.get("input_tokens")
@@ -90,16 +99,28 @@ class SqlGenerator:
                 usage=self._usage(hit),
                 cached=True,
                 llm_latency_ms=hit.get("latency_ms", 0.0),
+                finish_reason=hit.get("finish_reason"),
+                reasoning_tokens=hit.get("reasoning_tokens", 0),
             )
-        start = time.perf_counter()
-        response = await self.client.chat(**request, tags=tags)
-        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        attempted = await call_with_retries(
+            lambda: self.client.chat(**request, tags=tags),
+            pacer=self.pacer,
+            max_attempts=self.max_attempts,
+        )
+        response = attempted.value
+        latency_ms = round(attempted.latency_ms, 2)
         text = response.choices[0].message.content or ""
         usage = response.usage
+        billed = (
+            billed_output_tokens(usage.prompt_tokens, usage.completion_tokens, usage.total_tokens)
+            if usage
+            else None
+        )
         value = {
             "text": text,
             "input_tokens": usage.prompt_tokens if usage else None,
-            "output_tokens": usage.completion_tokens if usage else None,
+            "output_tokens": billed,
+            "reasoning_tokens": billed - usage.completion_tokens if usage and billed else 0,
             "cached_input_tokens": (
                 usage.prompt_tokens_details.cached_tokens
                 if usage and usage.prompt_tokens_details
@@ -115,4 +136,8 @@ class SqlGenerator:
             usage=self._usage(value),
             cached=False,
             llm_latency_ms=latency_ms,
+            finish_reason=value["finish_reason"],
+            reasoning_tokens=value["reasoning_tokens"],
+            attempts=attempted.attempts,
+            retry_wait_s=attempted.waited_s,
         )

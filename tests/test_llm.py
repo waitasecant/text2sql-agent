@@ -78,6 +78,20 @@ def test_chat_logs_tokens_and_cost_with_cached_discount(tmp_path: Path) -> None:
     assert rec["tags"] == {"project": "p2", "case": "1"}
 
 
+def test_hidden_thinking_tokens_are_billed_as_output(tmp_path: Path) -> None:
+    # Gemini's OpenAI-compatible API: completion_tokens excludes thinking; total_tokens includes it.
+    body = _completion("m", 57, 12, 0)
+    body["usage"]["total_tokens"] = 194
+    log = tmp_path / "calls.jsonl"
+    llm = LoggedClient(_client(lambda req: httpx2.Response(200, json=body)), PRICES, log)
+
+    llm.chat(model="m", messages=[{"role": "user", "content": "q"}])
+
+    (rec,) = _records(log)
+    assert (rec["output_tokens"], rec["reasoning_tokens"]) == (137, 125)
+    assert rec["cost_usd"] == pytest.approx((57 * 1.0 + 137 * 2.0) / 1e6)
+
+
 def test_unknown_model_logs_null_cost_and_warns(tmp_path: Path) -> None:
     log = tmp_path / "calls.jsonl"
     client = _client(lambda req: httpx2.Response(200, json=_completion("other", 10, 5, 0)))

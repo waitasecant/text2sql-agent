@@ -150,6 +150,25 @@ class ResultsDB:
             "UPDATE runs SET finished_at = ? WHERE run_id = ?", [datetime.now(UTC), run_id]
         )
 
+    def run_config_hash(self, run_id: str) -> str:
+        row = self.con.execute("SELECT config_hash FROM runs WHERE run_id = ?", [run_id]).fetchone()
+        if row is None:
+            raise KeyError(run_id)
+        return str(row[0])
+
+    def completed_case_ids(self, run_id: str) -> set[str]:
+        rows = self.con.execute(
+            "SELECT case_id FROM results WHERE run_id = ? AND error IS NULL", [run_id]
+        ).fetchall()
+        return {r[0] for r in rows}
+
+    def delete_cases(self, run_id: str, case_ids: Sequence[str]) -> None:
+        for table in ("results", "metrics"):
+            self.con.execute(
+                f"DELETE FROM {table} WHERE run_id = ? AND list_contains(?, case_id)",
+                [run_id, list(case_ids)],
+            )
+
     def resolve(self, ref: str) -> str:
         """Accept a run id, a unique id prefix, a run name (latest wins), or 'latest'."""
         if ref == "latest":

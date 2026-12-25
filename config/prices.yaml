@@ -1,9 +1,14 @@
 # USD per 1M tokens, keyed by the exact model id you pass as `model=`.
-# Fill paid models from the provider's pricing page and update `as_of` when you do;
-# every logged call records `as_of`, so old runs stay interpretable after price changes.
+# Every logged call records `as_of`, so old runs stay interpretable after price changes.
 # Models missing here are logged with cost_usd = null (and a warning).
-as_of: "YYYY-MM-DD"
+# Gemini rows are *paid Standard tier* prices: runs on the free tier cost $0, but $/1k in the
+# README uses these so numbers reflect what production traffic would cost.
+# Output prices apply to thinking tokens too (see text2sql.llm.billed_output_tokens).
+as_of: "2026-12-26"
 models:
-  # Self-hosted models: $0 per token here; GPU $/hour is accounted separately (see P5).
+  # Self-hosted: $0 per token here; GPU $/hour is accounted separately (see P5).
   "Qwen/Qwen2.5-Coder-1.5B-Instruct": {input: 0.0, output: 0.0}
-  # "<provider-model-id>": {input: 0.0, output: 0.0, cached_input: 0.0}
+  # https://aistudio.google.com/docs/models/gemini-helium#pricing
+  "gemini-helium": {input: 1.50, output: 7.50, cached_input: 0.075}
+  # https://aistudio.google.com/docs/models/gemini-3.5-flash-lite#pricing
+  "gemini-3.5-flash-lite": {input: 0.30, output: 2.50, cached_input: 0.03}

@@ -27,13 +27,15 @@ class TaskResult:
     """What a task returns. ``output`` goes to the scorer; ``record`` (JSON-serialisable) is stored.
 
     ``cached`` marks results served from a response cache: their latency is not a real
-    measurement, so summaries exclude them from latency percentiles.
+    measurement, so summaries exclude them from latency percentiles. ``latency_ms`` lets a task
+    report its own latency (e.g. excluding rate-limit back-off); otherwise wall time is used.
     """
 
     output: Any
     record: dict[str, Any] = field(default_factory=dict)
     usage: Usage = field(default_factory=Usage)
     cached: bool = False
+    latency_ms: float | None = None
 
 
 @dataclass
@@ -95,7 +97,11 @@ async def run_eval(
             metrics: dict[str, float] = {}
             try:
                 result = await task(case)
-                latency_ms = (time.perf_counter() - start) * 1000
+                latency_ms = (
+                    result.latency_ms
+                    if result.latency_ms is not None
+                    else (time.perf_counter() - start) * 1000
+                )
                 record, usage, cached = _check_json(result.record), result.usage, result.cached
                 scored = scorer(case, result.output)
                 if inspect.isawaitable(scored):

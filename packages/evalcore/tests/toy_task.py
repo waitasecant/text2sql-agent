@@ -1,5 +1,9 @@
-"""A toy task/scorer used by the CLI tests: doubles input x; fails when x < 0."""
+"""A toy task/scorer used by the CLI tests: doubles input x; fails when x < 0.
 
+Cases listed in $TOY_FAIL_IDS also fail, to simulate transient errors for --resume tests.
+"""
+
+import os
 from typing import Any
 
 from evalcore import Case, Score, TaskResult, Usage
@@ -7,6 +11,8 @@ from evalcore import Case, Score, TaskResult, Usage
 
 def build_task(params: dict[str, Any]):
     async def task(case: Case) -> TaskResult:
+        if case.id in os.environ.get("TOY_FAIL_IDS", "").split(","):
+            raise RuntimeError("transient failure")
         x = case.input["x"]
         if x < 0:
             raise ValueError("negative input")

@@ -79,6 +79,48 @@ def test_response_cache_modes(tmp_path: Path) -> None:
     assert ResponseCache(path).get(req) == {"text": "b"}
 
 
+def test_task_reported_latency_overrides_wall_time() -> None:
+    async def task(case: Case) -> TaskResult:
+        await asyncio.sleep(0.05)
+        return TaskResult(output=1, latency_ms=5.0)
+
+    (r,) = asyncio.run(
+        run_eval([Case(id="a", input={})], task, lambda c, o: {"m": 1.0}, metric_names=["m"])
+    )
+    assert r.latency_ms == 5.0
+
+
+def test_resume_reruns_only_failed_cases(
+    tmp_path: Path, dataset: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(TESTS_DIR))
+    db = str(tmp_path / "evals.duckdb")
+    cfg = str(_config(tmp_path, dataset))
+    monkeypatch.setenv("TOY_FAIL_IDS", "c1")
+    assert main(["--db", db, "run", cfg]) == 0
+    with ResultsDB(db) as rdb:
+        run_id = rdb.resolve("toy")
+        assert rdb.summary(run_id).errors == 2  # c1 (transient) + c2 (negative input)
+
+    monkeypatch.delenv("TOY_FAIL_IDS")
+    assert main(["--db", db, "run", cfg, "--resume", run_id]) == 0
+    with ResultsDB(db) as rdb:
+        s = rdb.summary(run_id)
+        assert (s.n, s.errors) == (3, 1)
+        assert s.metrics["correct"].mean == pytest.approx(2 / 3)
+        assert len(rdb.list_runs()) == 1
+
+
+def test_resume_refuses_a_different_config(
+    tmp_path: Path, dataset: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(TESTS_DIR))
+    db = str(tmp_path / "evals.duckdb")
+    assert main(["--db", db, "run", str(_config(tmp_path, dataset))]) == 0
+    other = str(_config(tmp_path, dataset, factor=3))
+    assert main(["--db", db, "run", other, "--resume", "toy"]) == 1
+
+
 def test_cli_run_summary_compare_export(
     tmp_path: Path, dataset: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
