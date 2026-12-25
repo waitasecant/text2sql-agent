@@ -32,7 +32,7 @@ jobs:
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
       LLM_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
-      LLM_MODEL: gemini-3.5-flash-lite
+      LLM_MODEL: gemini-3.1-flash-lite
     steps:
       - name: Check for API key
         id: key
@@ -65,7 +65,7 @@ jobs:
         if: steps.key.outputs.present == 'true'
         run: |
           uv run evalcore run evals/configs/bird_dev.yaml --name ci-smoke \
-            --set 'splits=[tune]' --limit 30 --set concurrency=4 --set task_params.rpm=15 \
+            --set 'splits=[tune]' --limit 30 --set concurrency=4 --set task_params.rpm=10 \
             --set 'task_params.sampling={temperature: 0, max_tokens: 8192}' | tee smoke.txt
           uv run evalcore export ci-smoke --out smoke
           errors=$(python3 -c "import json; print(json.load(open('smoke/ci-smoke.summary.json'))['summary']['errors'])")
