@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   check:
@@ -20,5 +21,60 @@ jobs:
       - run: uv run lint-imports
       - run: uv run pytest
 
-  # eval-smoke (pending an API key in repo secrets): ~30 BIRD `tune` cases on every PR via the
-  # Gemini API, using the response cache; skipped on fork PRs, which can't read secrets.
+  # End-to-end smoke eval: 30 BIRD `tune` cases through the real agent and a real model.
+  # Catches pipeline breakage (prompting, extraction, execution, scoring) that unit tests miss.
+  # Not a quality gate yet: the statistically sound regression gate comes with P1.
+  eval-smoke:
+    needs: check
+    runs-on: ubuntu-latest
+    # Fork PRs can't read secrets.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      LLM_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai/
+      LLM_MODEL: gemini-3.5-flash-lite
+    steps:
+      - name: Check for API key
+        id: key
+        run: |
+          if [ -n "$LLM_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::LLM_API_KEY secret not set; skipping the smoke eval"
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.key.outputs.present == 'true'
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.key.outputs.present == 'true'
+        with:
+          enable-cache: true
+      - name: Cache BIRD dev
+        if: steps.key.outputs.present == 'true'
+        uses: actions/cache@v6
+        with:
+          path: data/bird
+          key: bird-dev-${{ hashFiles('scripts/fetch_bird.py') }}
+      - name: Build cases
+        if: steps.key.outputs.present == 'true'
+        run: |
+          uv sync --locked
+          [ -d data/bird/dev ] || uv run python scripts/fetch_bird.py
+          uv run python scripts/make_bird_cases.py
+      - name: Smoke eval (30 cases)
+        if: steps.key.outputs.present == 'true'
+        run: |
+          uv run evalcore run evals/configs/bird_dev.yaml --name ci-smoke \
+            --set 'splits=[tune]' --limit 30 --set concurrency=4 --set task_params.rpm=15 \
+            --set 'task_params.sampling={temperature: 0, max_tokens: 8192}' | tee smoke.txt
+          uv run evalcore export ci-smoke --out smoke
+          errors=$(python3 -c "import json; print(json.load(open('smoke/ci-smoke.summary.json'))['summary']['errors'])")
+          echo "### Smoke eval ($LLM_MODEL, 30 BIRD tune cases)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat smoke.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          # Fail on infrastructure errors (API, gold execution), not on accuracy.
+          if [ "$errors" -gt 3 ]; then echo "::error::$errors cases errored"; exit 1; fi
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: eval-smoke
+          path: smoke/
