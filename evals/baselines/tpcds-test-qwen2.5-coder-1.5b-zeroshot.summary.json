@@ -1,0 +1,82 @@
+{
+  "run": {
+    "run_id": "20261225-194328-898671",
+    "name": "tpcds-test-qwen2.5-coder-1.5b-zeroshot",
+    "started_at": "2026-12-25 19:43:28.391923+00:00",
+    "finished_at": "2026-12-25 19:44:02.830610+00:00",
+    "git_sha": "04d6dc5de3da5a11924eebceff9c43c3eafce621",
+    "git_dirty": false,
+    "config_hash": "1e939f0c445590be",
+    "config": {
+      "concurrency": 4,
+      "dataset": "evals/datasets/tpcds.jsonl",
+      "dataset_sha256": "9e6b8eae9450ace06674456e20541ea4a59741d5ac951c562d9fca7cfc1a8083",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "tpcds-test-qwen2.5-coder-1.5b-zeroshot",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/tpcds/tpcds.duckdb",
+        "engine": "duckdb",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "test"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "http://localhost:8000/v1",
+        "db_path": "data/tpcds/tpcds.duckdb",
+        "engine": "duckdb",
+        "max_rows": 100000,
+        "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "pred_timeout_s": 30,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 512,
+          "temperature": 0
+        },
+        "use_evidence": true
+      }
+    },
+    "n_cases": 20
+  },
+  "summary": {
+    "n": 20,
+    "errors": 0,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.1,
+        "ci95": [
+          0.0,
+          0.25
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.1,
+        "ci95": [
+          0.0,
+          0.25
+        ]
+      },
+      "executed": {
+        "mean": 0.15,
+        "ci95": [
+          0.0,
+          0.3
+        ]
+      }
+    },
+    "latency_p50_ms": 2357.59,
+    "latency_p95_ms": 9887.289999999979,
+    "input_tokens": 215692,
+    "output_tokens": 1491,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "run": {
+    "run_id": "20261225-200633-dca25b",
+    "name": "bird-tune-qwen2.5-coder-1.5b-zeroshot",
+    "started_at": "2026-12-25 20:06:33.091572+00:00",
+    "finished_at": "2026-12-25 20:07:13.560470+00:00",
+    "git_sha": "04d6dc5de3da5a11924eebceff9c43c3eafce621",
+    "git_dirty": false,
+    "config_hash": "859febeff104a281",
+    "config": {
+      "concurrency": 8,
+      "dataset": "data/evals/bird_dev.jsonl",
+      "dataset_sha256": "93062ad9d92364d1fade9b7db8ad4e322cc23b8e5a93a690bad5c19e4012f755",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "bird-tune-qwen2.5-coder-1.5b-zeroshot",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "tune"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "http://localhost:8000/v1",
+        "cache_mode": "refresh",
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "max_rows": 100000,
+        "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "pred_timeout_s": 30,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 512,
+          "temperature": 0
+        },
+        "use_evidence": true
+      }
+    },
+    "n_cases": 200
+  },
+  "summary": {
+    "n": 200,
+    "errors": 0,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.285,
+        "ci95": [
+          0.225,
+          0.35
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.26,
+        "ci95": [
+          0.2,
+          0.32
+        ]
+      },
+      "executed": {
+        "mean": 0.595,
+        "ci95": [
+          0.525,
+          0.66
+        ]
+      }
+    },
+    "latency_p50_ms": 1487.455,
+    "latency_p95_ms": 2382.6969999999997,
+    "input_tokens": 448701,
+    "output_tokens": 10371,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0
+  }
+}

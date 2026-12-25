@@ -2,7 +2,7 @@ ifneq (,$(wildcard .env))
 export UV_ENV_FILE := .env
 endif
 
-.PHONY: setup lint fmt test check eval up down costs
+.PHONY: setup lint fmt test check data eval up down costs
 
 setup:
 	uv sync
@@ -12,6 +12,7 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 	uv run pyright
+	uv run lint-imports
 
 fmt:
 	uv run ruff check --fix .
@@ -22,8 +23,16 @@ test:
 
 check: lint test
 
+data:
+	uv run python scripts/fetch_bird.py
+	uv run python scripts/make_bird_cases.py
+	uv run python scripts/make_tpcds.py
+	uv run python scripts/make_tpcds_cases.py
+
+# Needs LLM_BASE_URL and LLM_MODEL (and LLM_API_KEY for hosted APIs), e.g. from .env
 eval:
-	@echo "No eval suite yet: add one under evals/ (see evals/README.md)."
+	uv run evalcore run evals/configs/bird_dev.yaml
+	uv run evalcore run evals/configs/tpcds.yaml
 
 up:
 	docker compose up --build -d
