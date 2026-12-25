@@ -20,5 +20,5 @@ jobs:
       - run: uv run lint-imports
       - run: uv run pytest
 
-  # eval-smoke: add once the project has an eval suite (see evals/README.md).
-  # Run ~30 cached cases on every PR; read API keys from repository secrets.
+  # eval-smoke (pending an API key in repo secrets): ~30 BIRD `tune` cases on every PR via the
+  # Gemini API, using the response cache; skipped on fork PRs, which can't read secrets.
