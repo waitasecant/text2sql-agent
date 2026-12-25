@@ -1,0 +1,83 @@
+{
+  "run": {
+    "run_id": "20261225-221220-f68aed",
+    "name": "bird-test-qwen2.5-coder-1.5b-zeroshot-noevidence",
+    "started_at": "2026-12-25 22:12:20.779131+00:00",
+    "finished_at": "2026-12-25 22:13:44.490745+00:00",
+    "git_sha": "96f756e3d4409ea38f4a0976e5b0fa0bbbcbef34",
+    "git_dirty": false,
+    "config_hash": "abea6808ae9398c7",
+    "config": {
+      "concurrency": 8,
+      "dataset": "data/evals/bird_dev.jsonl",
+      "dataset_sha256": "93062ad9d92364d1fade9b7db8ad4e322cc23b8e5a93a690bad5c19e4012f755",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "bird-test-qwen2.5-coder-1.5b-zeroshot-noevidence",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "test"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "http://localhost:8000/v1",
+        "cache_mode": "refresh",
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "max_rows": 100000,
+        "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "pred_timeout_s": 30,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 512,
+          "temperature": 0
+        },
+        "use_evidence": false
+      }
+    },
+    "n_cases": 400
+  },
+  "summary": {
+    "n": 400,
+    "errors": 0,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.2275,
+        "ci95": [
+          0.1875,
+          0.2675
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.205,
+        "ci95": [
+          0.165,
+          0.245
+        ]
+      },
+      "executed": {
+        "mean": 0.6075,
+        "ci95": [
+          0.56,
+          0.655
+        ]
+      }
+    },
+    "latency_p50_ms": 1482.315,
+    "latency_p95_ms": 2874.5569999999993,
+    "input_tokens": 889742,
+    "output_tokens": 21906,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0
+  }
+}

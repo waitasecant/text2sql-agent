@@ -2,22 +2,36 @@
 
 Ask a business question in plain English; the agent writes SQL, runs it safely, fixes its own errors and explains the answer. Evaluated by **execution accuracy (EX)**: does the predicted query return the same result as the gold query?
 
-**Status: M1 (baseline + eval loop).** Numbers below are the zero-shot baseline that later milestones must beat.
+**Status: M1 (baseline + eval loop).** Numbers below are the zero-shot baselines that later milestones must beat. Same prompt for every model: CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0.
 
-| Metric (zero-shot, local Qwen2.5-Coder-1.5B) | BIRD dev `test` (n=400) | TPC-DS own set `test` (n=20) |
-|---|---|---|
-| EX, BIRD-official (set equality) | **29.0%** [24.8, 33.5] | 10.0% [0, 25] |
-| EX, strict (multiset, order-aware) | **25.2%** [21.0, 29.5] | 10.0% [0, 25] |
-| Query executed without error | 55.0% [50.0, 59.8] | 15.0% [0, 30] |
-| Latency p50 / p95 (generate + execute) | 1.45 s / 2.49 s | 2.36 s / 9.89 s |
-| Prompt size (tokens per question) | ~2.25k | ~10.8k |
-| Cost | $0 API (self-hosted; GPU cost comes from P5) | $0 API |
+**BIRD dev `test` (n=400)**
 
-95% bootstrap CIs in brackets. Hardware: RTX A1000 6 GB laptop GPU, vLLM 0.36, BF16, greedy decoding. Frontier and cheap-API baselines: pending.
+| Model | EX (BIRD-official) | EX (strict) | Executes | Latency p50 / p95 | $ per 1k questions* |
+|---|---|---|---|---|---|
+| Gemini 3.1 Flash-Lite | **64.5%** [59.8, 69.2] | 61.0% | 100% | 0.99 s / 1.47 s | $0.68 |
+| Gemini 3.5 Flash-Lite | 61.8% [57.0, 66.5] | 59.0% | 97.2% | 1.38 s / 4.97 s | $0.91 |
+| Qwen2.5-Coder-1.5B (local, vLLM) | 29.0% [24.8, 33.5] | 25.2% | 55.0% | 1.45 s / 2.49 s | GPU only (P5) |
+| Qwen2.5-Coder-1.5B, *without* BIRD evidence | 22.8% [18.8, 26.8] | 20.5% | 60.8% | 1.48 s / 2.88 s | GPU only |
 
-**Main finding:** 150 of 400 BIRD failures (38%) are *"no such column"*: the model invents column names, e.g. `FRPM_Count_Ages_5_17` for `` `FRPM Count (Ages 5-17)` ``. On TPC-DS, 14 of 20 queries reference non-existent columns in a 24-table, 10.8k-token schema. Schema linking (M2) is the next lever.
+**Own TPC-DS business set `test` (n=20; 16 need a business definition the model isn't given)**
 
-**Comparator gap:** BIRD-official EX is 3.8 points higher than strict EX on the same predictions, because it ignores duplicate rows and row order. The strict comparator is the one later used as the RL reward.
+| Model | EX | EX on `needs:glossary` (n=16) | Executes | $ per 1k questions* |
+|---|---|---|---|---|
+| Gemini 3.1 Flash-Lite | **75%** [55, 90] | 69% | 100% | $1.33 |
+| Gemini 3.5 Flash-Lite | 40% [20, 60] | 25% | 100% | $4.15 |
+| Qwen2.5-Coder-1.5B | 10% [0, 25] | 0% | 15% | GPU only |
+
+95% bootstrap CIs in brackets. \*Paid-tier list prices as of 2026-12-26 (runs used the free tier); includes thinking tokens. Local: RTX A1000 6 GB laptop GPU, vLLM 0.36, BF16. A frontier-model baseline is pending (not on the Gemini free tier).
+
+**Paired comparisons** (`evalcore compare`, same questions):
+- **Flash-Lite vs Qwen 1.5B on BIRD: +32.8 points** [27.3, 38.0], McNemar p < 0.0001. This is the gap P3 (RL post-training) has to close.
+- **3.1 vs 3.5 Flash-Lite on BIRD: +2.8 points [−0.5, 6.0], p = 0.12, a statistical tie**, despite 3.1 being older, cheaper and faster.
+- **3.1 vs 3.5 Flash-Lite on TPC-DS: +35 points, p = 0.04**, entirely on glossary-dependent questions. Both always execute; 3.5 picks a different but plausible business definition (e.g. a different revenue column). M2's semantic layer should close this gap.
+- **BIRD evidence is worth +6.2 points** [2.2, 10.2] to Qwen (p = 0.004). That's the knowledge a semantic layer has to supply when nobody writes per-question hints.
+
+**Main failure (small model):** 150 of 400 BIRD failures (38%) are *"no such column"*: Qwen invents column names, e.g. `FRPM_Count_Ages_5_17` for `` `FRPM Count (Ages 5-17)` ``. On TPC-DS's 24-table, 10.8k-token schema, it mixes up columns across tables. Schema linking (M2) is the next lever.
+
+**Comparator gap:** BIRD-official EX is 2.7–3.8 points above strict EX on the same predictions, because it ignores duplicate rows and row order. Strict EX is the one later used as the RL reward.
 
 ## How it works (M1)
 ```

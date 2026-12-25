@@ -25,3 +25,36 @@ One entry per real failure. This becomes the README's "Failure analysis" section
 - **Symptom:** the test asserting BIRD-official EX treats `Decimal('2.50')` and `2.5` as different failed.
 - **Root cause:** Python's `Decimal('2.5') == 2.5` is `True`, and their hashes match, so a set comparison treats them as equal. The test was wrong, not the comparator.
 - **Fix:** corrected the expectation. Lesson: comparator tests should be checked against the actual Python semantics of the reference implementation, not assumed.
+
+## 2026-12-26 — Cost of Gemini thinking models under-reported
+- **Symptom:** a Gemini Helium probe returned `completion_tokens: 0` but `total_tokens: 62` for an empty reply.
+- **Detected by:** probing each model with a tiny request before running evals, and checking the usage fields.
+- **Root cause:** Gemini's OpenAI-compatible API leaves thinking tokens out of `completion_tokens` (OpenAI includes them) but counts them in `total_tokens`, and bills them as output. The cost wrapper priced only `completion_tokens`, so it would have under-reported Helium's cost several-fold (~1,450 hidden thinking tokens per BIRD question). Thinking also counts against `max_tokens`, which is why a 20-token cap returned an empty reply.
+- **Fix:** billed output = `max(completion_tokens, total_tokens − prompt_tokens)` (correct for both APIs); `reasoning_tokens` logged separately; `max_tokens: 8192` for Gemini runs.
+- **Regression guard:** `test_hidden_thinking_tokens_are_billed_as_output`.
+
+## 2026-12-26 — Free-tier quota: retries that couldn't succeed
+- **Symptom:** the first Helium baseline produced 34 errors in a row; the second-ever attempt would have slept for 11 hours.
+- **Detected by:** the run's errors in the call log; the 429 body said "requests per day limit exceeded… limit: 20… retry in 10h56m".
+- **Root cause:**
+  - Helium's free tier allows **20 requests/day**, and the 20-question pilot had used them.
+  - The SDK couldn't parse Gemini's 429 body (a JSON *list*), so its error message was just "Error code: 429".
+  - My retry loop did detect the daily quota per call, but the run carried on making one doomed call per case.
+  - Server-suggested delays bypassed the back-off cap.
+- **Fix:**
+  - Own retry module (`text2sql/retry.py`) that reads Google's `RetryInfo`/`QuotaFailure` details and paces requests client-side.
+  - A circuit breaker that stops calling the API for the rest of the run after a daily-quota error.
+  - Delays above the cap fail fast.
+  - The raw error body is logged.
+  - `evalcore run --resume` re-runs only failed cases once quota resets.
+- **Regression guard:** `test_daily_quota_fails_fast`, `test_long_server_delay_fails_instead_of_sleeping`, `test_generator_stops_calling_api_after_daily_quota`, `test_resume_reruns_only_failed_cases`.
+
+## 2026-12-26 — Retry back-off inflated latency
+- **Symptom:** the Helium pilot reported p50 latency of 28 s.
+- **Root cause:** latency was wall time per case, including the SDK's hidden retry waits.
+- **Fix:** latency = the successful attempt's generation time + execution time (tasks can report their own latency to evalcore); attempts and wait time are stored per case.
+
+## 2026-12-26 — Corrupted line in the call log
+- **Symptom:** `.llmlogs/calls.jsonl` contained one line of NUL bytes.
+- **Root cause:** the process was killed mid-write when the earlier run was interrupted; the filesystem kept a zero-filled block.
+- **Fix:** removed the line; `make costs` now skips malformed lines (`ignore_errors`).

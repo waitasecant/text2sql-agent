@@ -12,4 +12,4 @@ Each BIRD question comes with an `evidence` string written by annotators (e.g. "
 - The TPC-DS set has no evidence; business definitions live in `docs/tpcds-business-definitions.md` and are deliberately *not* given to the model until M2.
 
 ## Consequences
-- The no-evidence BIRD baseline is still to run (one command; local model, no cost).
+- Measured on BIRD `test` with Qwen2.5-Coder-1.5B: evidence is worth **+6.2 points** of EX ([2.2, 10.2], McNemar p = 0.004): 29.0% with vs 22.8% without.

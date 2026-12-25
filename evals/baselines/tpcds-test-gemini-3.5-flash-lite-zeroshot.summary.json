@@ -1,0 +1,83 @@
+{
+  "run": {
+    "run_id": "20261225-214200-a0c179",
+    "name": "tpcds-test-gemini-3.5-flash-lite-zeroshot",
+    "started_at": "2026-12-25 21:42:00.930058+00:00",
+    "finished_at": "2026-12-25 21:43:17.967542+00:00",
+    "git_sha": "96f756e3d4409ea38f4a0976e5b0fa0bbbcbef34",
+    "git_dirty": false,
+    "config_hash": "f9e045aaf0e7a6c9",
+    "config": {
+      "concurrency": 4,
+      "dataset": "evals/datasets/tpcds.jsonl",
+      "dataset_sha256": "9e6b8eae9450ace06674456e20541ea4a59741d5ac951c562d9fca7cfc1a8083",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "tpcds-test-gemini-3.5-flash-lite-zeroshot",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/tpcds/tpcds.duckdb",
+        "engine": "duckdb",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "test"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "db_path": "data/tpcds/tpcds.duckdb",
+        "engine": "duckdb",
+        "max_rows": 100000,
+        "model": "gemini-3.5-flash-lite",
+        "pred_timeout_s": 30,
+        "rpm": 15,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 8192,
+          "temperature": 0
+        },
+        "use_evidence": true
+      }
+    },
+    "n_cases": 20
+  },
+  "summary": {
+    "n": 20,
+    "errors": 0,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.4,
+        "ci95": [
+          0.2,
+          0.6
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.4,
+        "ci95": [
+          0.2,
+          0.6
+        ]
+      },
+      "executed": {
+        "mean": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "latency_p50_ms": 1530.13,
+    "latency_p95_ms": 2960.521,
+    "input_tokens": 258534,
+    "output_tokens": 2140,
+    "cost_usd": 0.08291019999999999,
+    "cost_per_1k_usd": 4.14551
+  }
+}
