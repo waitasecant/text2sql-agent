@@ -1,0 +1,319 @@
+# TPC-DS semantic layer (sf=1, DuckDB). Curated by hand from docs/tpcds-business-definitions.md.
+# Structure (tables, columns, types) comes from the database; this file adds meaning.
+database: tpcds
+description: >-
+  Retail company selling through three channels: physical stores, a printed catalog (phone
+  orders via call centers) and the web. Sales data spans 1998-2002 plus a few days of 2003.
+  Dimension tables (store, item, call_center, web_site, web_page) are versioned over time:
+  the same business entity has several rows with different *_rec_start_date/_rec_end_date.
+
+tables:
+  store_sales:
+    description: One row per item line on a store receipt (ticket).
+    columns:
+      ss_sold_date_sk: Sale date (join to date_dim).
+      ss_item_sk: Item sold (join to item).
+      ss_customer_sk: Customer, if known (join to customer); NULL for anonymous sales.
+      ss_cdemo_sk: Customer demographics recorded at the time of the sale.
+      ss_hdemo_sk: Household demographics recorded at the time of the sale.
+      ss_store_sk: Store version where the sale happened (join to store).
+      ss_promo_sk: Promotion applied, if any.
+      ss_ticket_number: Receipt/ticket id; one ticket = one store transaction (basket).
+      ss_quantity: Units sold on this line.
+      ss_sales_price: Unit price charged.
+      ss_ext_sales_price: Extended sales price (quantity x sales price), before discounts and coupons.
+      ss_net_paid: Net amount paid for the line before tax. Used for revenue.
+      ss_net_paid_inc_tax: Net amount paid including tax.
+      ss_net_profit: Profit on the line.
+  catalog_sales:
+    description: One row per item line on a catalog order.
+    columns:
+      cs_sold_date_sk: Order date (join to date_dim).
+      cs_bill_customer_sk: Customer who was billed; the catalog customer.
+      cs_ship_customer_sk: Customer the order was shipped to.
+      cs_call_center_sk: Call center that took the order.
+      cs_ship_mode_sk: Shipping mode used.
+      cs_warehouse_sk: Warehouse that shipped the order.
+      cs_item_sk: Item ordered.
+      cs_order_number: Catalog order id.
+      cs_quantity: Units ordered.
+      cs_net_paid: Net amount paid before tax. Used for revenue.
+      cs_net_profit: Profit on the line.
+  web_sales:
+    description: One row per item line on a web order.
+    columns:
+      ws_sold_date_sk: Order date (join to date_dim).
+      ws_bill_customer_sk: Customer who was billed; the web customer.
+      ws_ship_customer_sk: Customer the order was shipped to.
+      ws_web_site_sk: Web site the order was placed on.
+      ws_web_page_sk: Web page the order was placed from.
+      ws_ship_mode_sk: Shipping mode used.
+      ws_warehouse_sk: Warehouse that shipped the order.
+      ws_item_sk: Item ordered.
+      ws_order_number: Web order id.
+      ws_quantity: Units ordered.
+      ws_net_paid: Net amount paid before tax. Used for revenue.
+      ws_net_profit: Profit on the line.
+  store_returns:
+    description: Items returned to stores. Matches its original sale on (ticket, item).
+    columns:
+      sr_returned_date_sk: Date of the return (join to date_dim).
+      sr_item_sk: Item returned.
+      sr_customer_sk: Customer who returned it.
+      sr_store_sk: Store the item was returned to.
+      sr_reason_sk: Reason for the return (join to reason).
+      sr_ticket_number: Ticket of the original sale.
+      sr_return_quantity: Units returned.
+      sr_return_amt: Amount refunded, before tax.
+      sr_net_loss: Net loss to the company from the return.
+  catalog_returns:
+    description: Items returned from catalog orders. Matches its sale on (order number, item).
+    columns:
+      cr_returned_date_sk: Date of the return.
+      cr_item_sk: Item returned.
+      cr_order_number: Original catalog order.
+      cr_return_quantity: Units returned.
+      cr_return_amount: Amount refunded, before tax.
+      cr_reason_sk: Reason for the return.
+  web_returns:
+    description: Items returned from web orders. Matches its sale on (order number, item).
+    columns:
+      wr_returned_date_sk: Date of the return.
+      wr_item_sk: Item returned.
+      wr_order_number: Original web order.
+      wr_return_quantity: Units returned.
+      wr_return_amt: Amount refunded, before tax.
+      wr_reason_sk: Reason for the return.
+  inventory:
+    description: Weekly snapshot of units on hand per item and warehouse.
+    columns:
+      inv_date_sk: Snapshot date.
+      inv_item_sk: Item.
+      inv_warehouse_sk: Warehouse.
+      inv_quantity_on_hand: Units on hand at the snapshot.
+  date_dim:
+    description: Calendar, one row per day.
+    columns:
+      d_date_sk: Day key referenced by every *_date_sk column.
+      d_date: Calendar date.
+      d_year: Calendar year.
+      d_moy: Month of year, 1-12.
+      d_qoy: Quarter of year, 1-4.
+      d_dom: Day of month.
+      d_dow: Day of week number (0 = Sunday).
+      d_day_name: Day name, e.g. 'Monday'.
+      d_weekend: {description: Weekend flag., values: "'Y' or 'N'"}
+      d_holiday: {description: Holiday flag., values: "'Y' or 'N'"}
+  time_dim:
+    description: Time of day, one row per second.
+    columns:
+      t_hour: Hour 0-23.
+      t_am_pm: "'AM' or 'PM'."
+      t_shift: Work shift, e.g. 'first'.
+      t_meal_time: Meal time, e.g. 'breakfast', 'lunch', 'dinner', or NULL.
+  item:
+    description: Products. Versioned; one product (i_item_id) can have several rows.
+    columns:
+      i_item_sk: Item version key referenced by sales.
+      i_item_id: Business product id; count or group by this for "products".
+      i_product_name: Product name.
+      i_item_desc: Product description.
+      i_current_price: Current list price.
+      i_brand: Brand name.
+      i_class: Product class within a category.
+      i_category: {description: Product category., values: "'Books', 'Children', 'Electronics', 'Home', 'Jewelry', 'Men', 'Music', 'Shoes', 'Sports', 'Women'; NULL for a few items"}
+      i_manufact: Manufacturer.
+      i_color: Color.
+      i_size: Size.
+  store:
+    description: Physical stores. Versioned; one store (s_store_id) can have several rows.
+    columns:
+      s_store_sk: Store version key referenced by sales.
+      s_store_id: Business store id; count or group by this for "stores".
+      s_store_name: Store name (not unique across stores).
+      s_city: City.
+      s_state: {description: State., values: "two-letter code, e.g. 'TN'"}
+      s_number_employees: Number of employees.
+      s_floor_space: Floor space.
+      s_manager: Store manager.
+  customer:
+    description: Customers, one row per customer.
+    columns:
+      c_customer_sk: Customer key referenced by sales.
+      c_customer_id: Business customer id.
+      c_first_name: First name.
+      c_last_name: Last name.
+      c_email_address: Email address.
+      c_preferred_cust_flag: {description: Preferred customer flag., values: "'Y' or 'N'"}
+      c_birth_year: Birth year.
+      c_birth_country: Country of birth (upper case, e.g. 'UNITED STATES').
+      c_current_addr_sk: Current address (join to customer_address).
+      c_current_cdemo_sk: Current customer demographics.
+      c_current_hdemo_sk: Current household demographics.
+  customer_address:
+    description: Addresses of customers.
+    columns:
+      ca_city: City.
+      ca_county: County.
+      ca_state: {description: US state., values: "two-letter code, e.g. 'TX' for Texas, 'CA' for California"}
+      ca_zip: ZIP code.
+      ca_country: Country.
+      ca_location_type: e.g. 'apartment', 'condo', 'single family'.
+  customer_demographics:
+    description: Demographic profiles referenced by sales and customers.
+    columns:
+      cd_gender: {description: Gender., values: "'M' or 'F'"}
+      cd_marital_status: {description: Marital status., values: "'M' married, 'S' single, 'D' divorced, 'W' widowed, 'U' unknown"}
+      cd_education_status: {description: Education level., values: "'Primary', 'Secondary', 'College', '2 yr Degree', '4 yr Degree', 'Advanced Degree', 'Unknown'"}
+      cd_credit_rating: e.g. 'Good', 'High Risk', 'Low Risk', 'Unknown'.
+      cd_dep_count: Number of dependents.
+  household_demographics:
+    description: Household profiles referenced by sales.
+    columns:
+      hd_buy_potential: {description: Household buying-potential band., values: "'0-500', '501-1000', '1001-5000', '5001-10000', '>10000', 'Unknown'"}
+      hd_dep_count: Number of dependents.
+      hd_vehicle_count: Number of vehicles.
+      hd_income_band_sk: Income band (join to income_band).
+  income_band:
+    description: Income ranges.
+    columns:
+      ib_lower_bound: Lower bound of yearly income.
+      ib_upper_bound: Upper bound of yearly income.
+  promotion:
+    description: Promotions that can apply to sales.
+    columns:
+      p_promo_name: Promotion name.
+      p_channel_email: {description: Promoted by email., values: "'Y' or 'N'"}
+      p_channel_tv: {description: Promoted on TV., values: "'Y' or 'N'"}
+      p_cost: Cost of the promotion.
+  reason:
+    description: Reasons customers give for returns.
+    columns:
+      r_reason_desc: Reason text, e.g. 'Package was damaged'.
+  ship_mode:
+    description: Shipping modes.
+    columns:
+      sm_type: {description: Shipping speed type., values: "'EXPRESS', 'NEXT DAY', 'OVERNIGHT', 'TWO DAY', 'REGULAR', 'LIBRARY'"}
+      sm_carrier: Carrier name.
+  warehouse:
+    description: Warehouses that ship catalog and web orders.
+    columns:
+      w_warehouse_name: Warehouse name.
+      w_state: State (two-letter code).
+  call_center:
+    description: Call centers taking catalog orders. Versioned; several rows per call center.
+    columns:
+      cc_call_center_id: Business call-center id.
+      cc_name: Call center name, e.g. 'NY Metro'.
+  catalog_page:
+    description: Pages of the printed catalog.
+    columns:
+      cp_department: Catalog department.
+      cp_catalog_number: Catalog number.
+  web_site:
+    description: Company web sites. Versioned; several rows per site.
+    columns:
+      web_site_id: Business web-site id.
+      web_name: Site name, e.g. 'site_0'.
+  web_page:
+    description: Pages of the web sites.
+    columns:
+      wp_type: Page type, e.g. 'order', 'welcome', 'review'.
+
+foreign_key_rules:
+  _date_sk: date_dim.d_date_sk
+  _time_sk: time_dim.t_time_sk
+  _item_sk: item.i_item_sk
+  _customer_sk: customer.c_customer_sk
+  _cdemo_sk: customer_demographics.cd_demo_sk
+  _hdemo_sk: household_demographics.hd_demo_sk
+  _addr_sk: customer_address.ca_address_sk
+  _store_sk: store.s_store_sk
+  _promo_sk: promotion.p_promo_sk
+  _warehouse_sk: warehouse.w_warehouse_sk
+  _ship_mode_sk: ship_mode.sm_ship_mode_sk
+  _call_center_sk: call_center.cc_call_center_sk
+  _catalog_page_sk: catalog_page.cp_catalog_page_sk
+  _web_page_sk: web_page.wp_web_page_sk
+  _web_site_sk: web_site.web_site_sk
+  _reason_sk: reason.r_reason_sk
+  _income_band_sk: income_band.ib_income_band_sk
+
+glossary:
+  - term: revenue
+    synonyms: [sales, sales revenue, turnover, net sales]
+    definition: >-
+      Sum of net paid before tax: ss_net_paid (store), cs_net_paid (catalog), ws_net_paid (web).
+      Not ext_sales_price, not net_paid_inc_tax. Total revenue across channels = the sum of all three.
+    columns: [store_sales.ss_net_paid, catalog_sales.cs_net_paid, web_sales.ws_net_paid]
+  - term: profit
+    synonyms: [margin, net profit]
+    definition: Sum of net profit (ss_net_profit, cs_net_profit, ws_net_profit).
+    columns: [store_sales.ss_net_profit, catalog_sales.cs_net_profit, web_sales.ws_net_profit]
+  - term: sales channel
+    synonyms: [channel, store channel, catalog channel, web channel, online]
+    definition: store = store_sales, catalog = catalog_sales, web/online = web_sales.
+    columns: [store_sales.ss_net_paid, catalog_sales.cs_net_paid, web_sales.ws_net_paid]
+  - term: sale date
+    synonyms: [year, month, quarter, when, date]
+    definition: >-
+      Time filters use the sold date: join *_sold_date_sk to date_dim.d_date_sk and filter on
+      d_year / d_moy / d_qoy. Sales without a sold date are excluded.
+    columns: [date_dim.d_year, date_dim.d_moy, date_dim.d_qoy, date_dim.d_date_sk]
+    patterns: ['\b(19|20)\d\d\b', '\b(january|february|march|april|may|june|july|august|september|october|november|december)\b', '\b(monthly|quarterly|yearly|annual|weekend|weekday)']
+  - term: store
+    synonyms: [stores, shop, location]
+    definition: >-
+      A store is identified by s_store_id. The store table has several versions per store, so
+      count DISTINCT s_store_id and group by s_store_id, not by s_store_sk or by row.
+    columns: [store.s_store_id, store.s_store_sk]
+  - term: product
+    synonyms: [products, item, items, SKU]
+    definition: >-
+      A product is identified by i_item_id. The item table has several versions per product, so
+      count DISTINCT i_item_id for "how many products".
+    columns: [item.i_item_id, item.i_item_sk]
+  - term: store transaction
+    synonyms: [basket, receipt, ticket, store order, transactions]
+    definition: One store transaction = one ss_ticket_number; count DISTINCT ss_ticket_number.
+    columns: [store_sales.ss_ticket_number]
+  - term: web order
+    synonyms: [online order, catalog order, orders]
+    definition: >-
+      One web order = one ws_order_number; one catalog order = one cs_order_number. Count
+      DISTINCT order numbers, not lines.
+    columns: [web_sales.ws_order_number, catalog_sales.cs_order_number]
+  - term: average order value
+    synonyms: [AOV, average basket, average ticket]
+    definition: Store revenue divided by the number of distinct tickets (ss_ticket_number).
+    columns: [store_sales.ss_net_paid, store_sales.ss_ticket_number]
+  - term: web or catalog customer
+    synonyms: [online customer, buyer]
+    definition: >-
+      The customer of a web or catalog sale is the billing customer (ws_bill_customer_sk,
+      cs_bill_customer_sk), not the ship-to customer.
+    columns: [web_sales.ws_bill_customer_sk, catalog_sales.cs_bill_customer_sk]
+  - term: customer location
+    synonyms: [where customers live, customer state, customer city]
+    definition: >-
+      Use the customer's current address: customer.c_current_addr_sk -> customer_address.
+      States are two-letter codes (Texas = 'TX').
+    columns: [customer.c_current_addr_sk, customer_address.ca_state, customer_address.ca_city]
+  - term: demographics of a sale
+    synonyms: [education, gender, marital status, buying potential, household]
+    definition: >-
+      Use the demographics recorded on the sale (ss_cdemo_sk, ss_hdemo_sk), not the customer's
+      current demographics.
+    columns: [store_sales.ss_cdemo_sk, store_sales.ss_hdemo_sk, customer_demographics.cd_education_status, household_demographics.hd_buy_potential]
+  - term: returned sales line
+    synonyms: [returns, return rate, returned]
+    definition: >-
+      A store sales line is returned if store_returns has a row with the same ticket number and
+      item (sr_ticket_number = ss_ticket_number AND sr_item_sk = ss_item_sk). Web and catalog
+      lines likewise match on order number and item (wr_order_number = ws_order_number AND
+      wr_item_sk = ws_item_sk; cr_order_number = cs_order_number AND cr_item_sk = cs_item_sk).
+    columns: [store_returns.sr_ticket_number, store_returns.sr_item_sk, store_sales.ss_ticket_number, store_sales.ss_item_sk, web_returns.wr_order_number, web_returns.wr_item_sk, web_sales.ws_order_number, web_sales.ws_item_sk, catalog_returns.cr_order_number, catalog_returns.cr_item_sk]
+  - term: latest complete year
+    synonyms: [last year, most recent year, this year]
+    definition: 2002 is the latest complete year; 2003 has only a few days of data.
+    columns: [date_dim.d_year]

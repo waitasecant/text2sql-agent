@@ -10,7 +10,11 @@ Task-only params:
     thinking models need a larger max_tokens because thinking counts against it),
     pred_timeout_s (default 30), cache_path, cache_mode (use|refresh|off), prices_path,
     rpm (client-side request pacing, default none), max_attempts (default 8),
-    request_timeout_s (default 180)
+    request_timeout_s (default 180),
+    schema_mode: full (M1: all CREATE TABLEs + rows) | described (semantic layer, all tables)
+        | linked (semantic layer, only linked tables/columns + matched terms and values),
+    semantic_path (overlay template, e.g. data/semantic/bird/{db_id}.yaml),
+    link_top_k (default 20), link_column_mode (selected|all), link_values (default true)
 Scorer-only params:
     gold_timeout_s (default 300), gold_cache_path
 """
@@ -34,9 +38,11 @@ from openai import AsyncOpenAI
 from text2sql.compare import bird_official_match, is_ordered, strict_match
 from text2sql.engines import DuckDBEngine, ExecResult, SQLiteEngine, open_engine
 from text2sql.generate import SqlGenerator, build_messages
+from text2sql.linking import SchemaLinker
 from text2sql.llm import AsyncLoggedClient, PriceTable
 from text2sql.retry import Pacer
-from text2sql.schema import render_schema
+from text2sql.schema import render_schema, render_semantic
+from text2sql.semantic import SemanticLayer
 
 DEFAULT_SAMPLING = {"temperature": 0, "max_tokens": 512}
 
@@ -93,6 +99,35 @@ class Text2SqlTask:
             max_attempts=params.get("max_attempts", 8),
         )
         self._schemas: dict[str, str] = {}
+        self.schema_mode: str = params.get("schema_mode", "full")
+        if self.schema_mode not in ("full", "described", "linked"):
+            raise ValueError(f"unknown schema_mode {self.schema_mode!r}")
+        self.link_top_k: int = params.get("link_top_k", 20)
+        self.link_column_mode = params.get("link_column_mode", "selected")
+        self.link_values: bool = params.get("link_values", True)
+        self._layers: dict[str, SemanticLayer] = {}
+        self._linkers: dict[str, SchemaLinker] = {}
+        self._build_lock = threading.Lock()
+
+    def _layer(self, path: str, db_id: str) -> SemanticLayer:
+        with self._build_lock:
+            if path not in self._layers:
+                overlay = self.params.get("semantic_path")
+                self._layers[path] = SemanticLayer.load(
+                    get_engine(self.kind, path),
+                    db_id,
+                    overlay.format(db_id=db_id) if overlay else None,
+                )
+            return self._layers[path]
+
+    def _linker(self, path: str, db_id: str) -> SchemaLinker:
+        layer = self._layer(path, db_id)
+        with self._build_lock:
+            if path not in self._linkers:
+                self._linkers[path] = SchemaLinker(
+                    layer, get_engine(self.kind, path), use_values=self.link_values
+                )
+            return self._linkers[path]
 
     def _schema(self, path: str) -> str:
         if path not in self._schemas:
@@ -101,10 +136,48 @@ class Text2SqlTask:
             )
         return self._schemas[path]
 
+    def _prompt_schema(self, path: str, case: Case) -> tuple[str, dict[str, Any]]:
+        """Schema text for the prompt, plus linking details for the case record."""
+        db_id = case.input["db_id"]
+        if self.schema_mode == "full":
+            return self._schema(path), {}
+        engine = get_engine(self.kind, path)
+        layer = self._layer(path, db_id)
+        if self.schema_mode == "described":
+            with self._build_lock:
+                key = f"described:{path}"
+                if key not in self._schemas:
+                    self._schemas[key] = render_semantic(
+                        layer, engine, sample_rows=self.sample_rows
+                    )
+            return self._schemas[key], {}
+        link = self._linker(path, db_id).link(
+            case.input["question"],
+            case.input.get("evidence") or "",
+            top_k=self.link_top_k,
+            column_mode=self.link_column_mode,
+        )
+        text = render_semantic(
+            layer,
+            engine,
+            tables=link.tables,
+            foreign_keys=link.foreign_keys,
+            terms=link.terms,
+            values=link.values,
+            sample_rows=self.sample_rows,
+        )
+        details = {
+            "tables": {t: len(c) for t, c in link.tables.items()},
+            "columns": link.n_columns,
+            "terms": [g.term for g in link.terms],
+            "values": [f"{v.table}.{v.column}={v.value}" for v in link.values],
+        }
+        return text, details
+
     async def __call__(self, case: Case) -> TaskResult:
         path = _db_path(self.params, case)
         engine = get_engine(self.kind, path)
-        schema = await asyncio.to_thread(self._schema, path)
+        schema, link_details = await asyncio.to_thread(self._prompt_schema, path, case)
         evidence = case.input.get("evidence") if self.use_evidence else None
         messages = build_messages(
             question=case.input["question"],
@@ -132,6 +205,8 @@ class Text2SqlTask:
             "pred_exec_ms": pred.elapsed_ms,
             "pred_preview": _preview(pred.rows),
             "validation": pred.validation,
+            "schema_chars": len(schema),
+            "link": link_details,
         }
         return TaskResult(
             output=Text2SqlOutput(gen.sql, pred),

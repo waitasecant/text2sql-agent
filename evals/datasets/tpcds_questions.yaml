@@ -391,3 +391,407 @@
     WHERE d_year = 2002
     GROUP BY hd_buy_potential
     ORDER BY revenue DESC
+
+# --- v2 (2026-12-30): 30 more questions written for M2. Each question states exactly what to
+# return, so a mismatch means a wrong answer, not an ambiguous question (lesson from BIRD).
+- id: q31
+  question: What was our total web revenue in 2000?
+  difficulty: simple
+  split: tune
+  tags: [revenue, web, needs:glossary]
+  sql: |
+    SELECT sum(ws_net_paid)
+    FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    WHERE d_year = 2000
+
+- id: q32
+  question: How many customers live in California?
+  difficulty: simple
+  split: test
+  tags: [customers, geography, needs:glossary]
+  sql: |
+    SELECT count(*)
+    FROM customer JOIN customer_address ON c_current_addr_sk = ca_address_sk
+    WHERE ca_state = 'CA'
+
+- id: q33
+  question: How many catalog orders were placed in 2001?
+  difficulty: simple
+  split: tune
+  tags: [orders, catalog, needs:glossary]
+  sql: |
+    SELECT count(DISTINCT cs_order_number)
+    FROM catalog_sales JOIN date_dim ON cs_sold_date_sk = d_date_sk
+    WHERE d_year = 2001
+
+- id: q34
+  question: Show store revenue for each quarter of 2001 (quarter number and revenue), in order.
+  difficulty: moderate
+  split: test
+  tags: [revenue, store, time, needs:glossary]
+  sql: |
+    SELECT d_qoy, sum(ss_net_paid) AS revenue
+    FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    WHERE d_year = 2001
+    GROUP BY d_qoy
+    ORDER BY d_qoy
+
+- id: q35
+  question: Which item category had the highest web revenue in 2002? Show the category and its revenue.
+  difficulty: moderate
+  split: tune
+  tags: [revenue, web, items, needs:glossary]
+  sql: |
+    SELECT i_category, sum(ws_net_paid) AS revenue
+    FROM web_sales
+    JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    JOIN item ON ws_item_sk = i_item_sk
+    WHERE d_year = 2002 AND i_category IS NOT NULL
+    GROUP BY i_category
+    ORDER BY revenue DESC
+    LIMIT 1
+
+- id: q36
+  question: How many distinct customers made at least one web purchase in 2002?
+  difficulty: moderate
+  split: test
+  tags: [customers, web, needs:glossary]
+  sql: |
+    SELECT count(DISTINCT ws_bill_customer_sk)
+    FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    WHERE d_year = 2002
+
+- id: q37
+  question: What was the total profit from catalog sales in 2001?
+  difficulty: simple
+  split: tune
+  tags: [profit, catalog, needs:glossary]
+  sql: |
+    SELECT sum(cs_net_profit)
+    FROM catalog_sales JOIN date_dim ON cs_sold_date_sk = d_date_sk
+    WHERE d_year = 2001
+
+- id: q38
+  question: Which 5 brands had the highest store revenue in 2002? Show the brand and its revenue.
+  difficulty: moderate
+  split: test
+  tags: [revenue, store, items, needs:glossary]
+  sql: |
+    SELECT i_brand, sum(ss_net_paid) AS revenue
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN item ON ss_item_sk = i_item_sk
+    WHERE d_year = 2002 AND i_brand IS NOT NULL
+    GROUP BY i_brand
+    ORDER BY revenue DESC
+    LIMIT 5
+
+- id: q39
+  question: How many store transactions in 2001 included at least one item from the Jewelry category?
+  difficulty: moderate
+  split: tune
+  tags: [store, items, needs:glossary]
+  sql: |
+    SELECT count(DISTINCT ss_ticket_number)
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN item ON ss_item_sk = i_item_sk
+    WHERE d_year = 2001 AND i_category = 'Jewelry'
+
+- id: q40
+  question: What percentage of 2002 store revenue came from weekend sales?
+  difficulty: moderate
+  split: test
+  tags: [revenue, store, time, needs:glossary]
+  sql: |
+    SELECT 100.0 * sum(ss_net_paid) FILTER (WHERE d_weekend = 'Y') / sum(ss_net_paid)
+    FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    WHERE d_year = 2002
+
+- id: q41
+  question: >-
+    For 2002, what percentage of total revenue came from each sales channel? Return one row
+    with the store, catalog and web percentages.
+  difficulty: challenging
+  split: tune
+  tags: [revenue, channels, needs:glossary]
+  sql: |
+    SELECT 100.0 * s.r / (s.r + c.r + w.r) AS store_pct,
+           100.0 * c.r / (s.r + c.r + w.r) AS catalog_pct,
+           100.0 * w.r / (s.r + c.r + w.r) AS web_pct
+    FROM (SELECT sum(ss_net_paid) AS r FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+          WHERE d_year = 2002) AS s,
+         (SELECT sum(cs_net_paid) AS r FROM catalog_sales JOIN date_dim ON cs_sold_date_sk = d_date_sk
+          WHERE d_year = 2002) AS c,
+         (SELECT sum(ws_net_paid) AS r FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+          WHERE d_year = 2002) AS w
+
+- id: q42
+  question: Which state has the most preferred customers? Show the state and the number of preferred customers.
+  difficulty: moderate
+  split: test
+  tags: [customers, geography, needs:glossary]
+  sql: |
+    SELECT ca_state, count(*) AS customers
+    FROM customer JOIN customer_address ON c_current_addr_sk = ca_address_sk
+    WHERE c_preferred_cust_flag = 'Y'
+    GROUP BY ca_state
+    ORDER BY customers DESC
+    LIMIT 1
+
+- id: q43
+  question: What was the average net profit per store transaction in 2000?
+  difficulty: moderate
+  split: tune
+  tags: [profit, store, needs:glossary]
+  sql: |
+    SELECT sum(ss_net_profit) / count(DISTINCT ss_ticket_number)
+    FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    WHERE d_year = 2000
+
+- id: q44
+  question: >-
+    How many units of each item category were returned to stores in 2002 (by return date)?
+    Show category and units, highest first, leaving out items without a category.
+  difficulty: moderate
+  split: test
+  tags: [returns, store, items]
+  sql: |
+    SELECT i_category, sum(sr_return_quantity) AS units
+    FROM store_returns
+    JOIN date_dim ON sr_returned_date_sk = d_date_sk
+    JOIN item ON sr_item_sk = i_item_sk
+    WHERE d_year = 2002 AND i_category IS NOT NULL
+    GROUP BY i_category
+    ORDER BY units DESC
+
+- id: q45
+  question: Which 10 customers spent the most in stores in 2001? Show customer id and amount spent.
+  difficulty: moderate
+  split: test
+  tags: [customers, revenue, store, needs:glossary]
+  sql: |
+    SELECT c_customer_id, sum(ss_net_paid) AS spend
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN customer ON ss_customer_sk = c_customer_sk
+    WHERE d_year = 2001
+    GROUP BY c_customer_id
+    ORDER BY spend DESC
+    LIMIT 10
+
+- id: q46
+  question: Show the number of web orders in each month of 2001 (month number and orders), in calendar order.
+  difficulty: moderate
+  split: tune
+  tags: [orders, web, time, needs:glossary]
+  sql: |
+    SELECT d_moy, count(DISTINCT ws_order_number) AS orders
+    FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    WHERE d_year = 2001
+    GROUP BY d_moy
+    ORDER BY d_moy
+
+- id: q47
+  question: >-
+    What is the highest current price in each item category? Show category and price, ordered by
+    category name, leaving out items without a category.
+  difficulty: simple
+  split: test
+  tags: [items]
+  sql: |
+    SELECT i_category, max(i_current_price) AS max_price
+    FROM item
+    WHERE i_category IS NOT NULL
+    GROUP BY i_category
+    ORDER BY i_category
+
+- id: q48
+  question: Which shipping carrier handled the most catalog sales lines in 2002? Show the carrier.
+  difficulty: moderate
+  split: tune
+  tags: [catalog, shipping]
+  sql: |
+    SELECT sm_carrier
+    FROM catalog_sales
+    JOIN date_dim ON cs_sold_date_sk = d_date_sk
+    JOIN ship_mode ON cs_ship_mode_sk = sm_ship_mode_sk
+    WHERE d_year = 2002
+    GROUP BY sm_carrier
+    ORDER BY count(*) DESC
+    LIMIT 1
+
+- id: q49
+  question: >-
+    Which item categories had lower store revenue in 2002 than in 2001? List the categories
+    alphabetically, leaving out items without a category.
+  difficulty: challenging
+  split: test
+  tags: [revenue, store, items, growth, needs:glossary]
+  sql: |
+    WITH r AS (
+      SELECT i_category, d_year, sum(ss_net_paid) AS revenue
+      FROM store_sales
+      JOIN date_dim ON ss_sold_date_sk = d_date_sk
+      JOIN item ON ss_item_sk = i_item_sk
+      WHERE d_year IN (2001, 2002) AND i_category IS NOT NULL
+      GROUP BY i_category, d_year
+    )
+    SELECT a.i_category
+    FROM r AS a JOIN r AS b ON a.i_category = b.i_category AND a.d_year = 2002 AND b.d_year = 2001
+    WHERE a.revenue < b.revenue
+    ORDER BY a.i_category
+
+- id: q50
+  question: >-
+    How much store revenue in 2001 came from female customers, using the demographics recorded
+    at the time of the sale?
+  difficulty: moderate
+  split: tune
+  tags: [revenue, store, demographics, needs:glossary]
+  sql: |
+    SELECT sum(ss_net_paid)
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN customer_demographics ON ss_cdemo_sk = cd_demo_sk
+    WHERE d_year = 2001 AND cd_gender = 'F'
+
+- id: q51
+  question: What was the total store revenue in 2002 from households with more than 2 vehicles?
+  difficulty: moderate
+  split: test
+  tags: [revenue, store, demographics, needs:glossary]
+  sql: |
+    SELECT sum(ss_net_paid)
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN household_demographics ON ss_hdemo_sk = hd_demo_sk
+    WHERE d_year = 2002 AND hd_vehicle_count > 2
+
+- id: q52
+  question: What fraction of 2002 web sales lines were later returned?
+  difficulty: challenging
+  split: tune
+  tags: [returns, web, needs:glossary]
+  sql: |
+    SELECT avg(CASE WHEN wr_order_number IS NOT NULL THEN 1.0 ELSE 0.0 END)
+    FROM web_sales
+    JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    LEFT JOIN web_returns ON wr_order_number = ws_order_number AND wr_item_sk = ws_item_sk
+    WHERE d_year = 2002
+
+- id: q53
+  question: Which warehouse shipped the most web sales lines in 2001? Show the warehouse name.
+  difficulty: moderate
+  split: test
+  tags: [web, warehouse]
+  sql: |
+    SELECT w_warehouse_name
+    FROM web_sales
+    JOIN date_dim ON ws_sold_date_sk = d_date_sk
+    JOIN warehouse ON ws_warehouse_sk = w_warehouse_sk
+    WHERE d_year = 2001
+    GROUP BY w_warehouse_name
+    ORDER BY count(*) DESC
+    LIMIT 1
+
+- id: q54
+  question: How many distinct products in the Shoes category have a current price above 50?
+  difficulty: simple
+  split: tune
+  tags: [items, needs:glossary]
+  sql: |
+    SELECT count(DISTINCT i_item_id)
+    FROM item
+    WHERE i_category = 'Shoes' AND i_current_price > 50
+
+- id: q55
+  question: >-
+    How many units were on hand in each warehouse on the most recent inventory date? Show
+    warehouse name and units, highest first.
+  difficulty: moderate
+  split: test
+  tags: [inventory, warehouse]
+  sql: |
+    SELECT w_warehouse_name, sum(inv_quantity_on_hand) AS units
+    FROM inventory JOIN warehouse ON inv_warehouse_sk = w_warehouse_sk
+    WHERE inv_date_sk = (SELECT max(inv_date_sk) FROM inventory)
+    GROUP BY w_warehouse_name
+    ORDER BY units DESC
+
+- id: q56
+  question: >-
+    Break down 2002 store revenue by marital status recorded at the time of the sale. Show the
+    marital status code and revenue, highest first.
+  difficulty: moderate
+  split: tune
+  tags: [revenue, store, demographics, needs:glossary]
+  sql: |
+    SELECT cd_marital_status, sum(ss_net_paid) AS revenue
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN customer_demographics ON ss_cdemo_sk = cd_demo_sk
+    WHERE d_year = 2002
+    GROUP BY cd_marital_status
+    ORDER BY revenue DESC
+
+- id: q57
+  question: By what percentage did web revenue grow from 2001 to 2002?
+  difficulty: challenging
+  split: test
+  tags: [revenue, web, growth, needs:glossary]
+  sql: |
+    WITH y AS (
+      SELECT d_year, sum(ws_net_paid) AS revenue
+      FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+      WHERE d_year IN (2001, 2002)
+      GROUP BY d_year
+    )
+    SELECT (max(revenue) FILTER (WHERE d_year = 2002) - max(revenue) FILTER (WHERE d_year = 2001))
+           / max(revenue) FILTER (WHERE d_year = 2001) * 100
+    FROM y
+
+- id: q58
+  question: Which day of the week had the highest store revenue in 2002? Show the day name and revenue.
+  difficulty: moderate
+  split: tune
+  tags: [revenue, store, time, needs:glossary]
+  sql: |
+    SELECT d_day_name, sum(ss_net_paid) AS revenue
+    FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    WHERE d_year = 2002
+    GROUP BY d_day_name
+    ORDER BY revenue DESC
+    LIMIT 1
+
+- id: q59
+  question: How many customers bought through all three channels (store, catalog and web) in 2001?
+  difficulty: challenging
+  split: test
+  tags: [customers, channels, needs:glossary]
+  sql: |
+    SELECT count(*) FROM (
+      SELECT ss_customer_sk FROM store_sales JOIN date_dim ON ss_sold_date_sk = d_date_sk
+      WHERE d_year = 2001 AND ss_customer_sk IS NOT NULL
+      INTERSECT
+      SELECT cs_bill_customer_sk FROM catalog_sales JOIN date_dim ON cs_sold_date_sk = d_date_sk
+      WHERE d_year = 2001 AND cs_bill_customer_sk IS NOT NULL
+      INTERSECT
+      SELECT ws_bill_customer_sk FROM web_sales JOIN date_dim ON ws_sold_date_sk = d_date_sk
+      WHERE d_year = 2001 AND ws_bill_customer_sk IS NOT NULL
+    )
+
+- id: q60
+  question: Which 3 promotions generated the most store revenue in 2002? Show the promotion id and revenue.
+  difficulty: moderate
+  split: tune
+  tags: [revenue, store, promotions, needs:glossary]
+  sql: |
+    SELECT p_promo_id, sum(ss_net_paid) AS revenue
+    FROM store_sales
+    JOIN date_dim ON ss_sold_date_sk = d_date_sk
+    JOIN promotion ON ss_promo_sk = p_promo_sk
+    WHERE d_year = 2002
+    GROUP BY p_promo_id
+    ORDER BY revenue DESC
+    LIMIT 3

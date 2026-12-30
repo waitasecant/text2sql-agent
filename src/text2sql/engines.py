@@ -84,6 +84,22 @@ class Engine(Protocol):
 
     def sample_rows(self, table: str, n: int) -> tuple[list[str], list[tuple[Any, ...]]]: ...
 
+    def columns(self, table: str) -> list[tuple[str, str]]:
+        """(column name, declared type) in table order."""
+        ...
+
+    def foreign_keys(self) -> list[tuple[str, str, str, str]]:
+        """(table, column, referenced table, referenced column) declared in the database."""
+        ...
+
+    def distinct_values(self, table: str, column: str, limit: int) -> tuple[list[str], bool]:
+        """Up to ``limit`` distinct non-null text values; True if there were more."""
+        ...
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
 
 def _fetch(cursor: Any, max_rows: int) -> tuple[list[str], list[tuple[Any, ...]], bool]:
     columns = [d[0] for d in cursor.description or []]
@@ -150,6 +166,45 @@ class SQLiteEngine:
             quoted = '"' + table.replace('"', '""') + '"'
             columns, rows, _ = _fetch(con.execute(f"SELECT * FROM {quoted} LIMIT {int(n)}"), n)
             return columns, rows
+        finally:
+            con.close()
+
+    def columns(self, table: str) -> list[tuple[str, str]]:
+        con = self._connect()
+        try:
+            return [(r[1], r[2] or "") for r in con.execute(f"PRAGMA table_info({_quote(table)})")]
+        finally:
+            con.close()
+
+    def foreign_keys(self) -> list[tuple[str, str, str, str]]:
+        con = self._connect()
+        try:
+            out = []
+            for table, _ in self.tables():
+                for row in con.execute(f"PRAGMA foreign_key_list({_quote(table)})"):
+                    ref_table, from_col, to_col = row[2], row[3], row[4]
+                    if to_col is None:  # references the primary key implicitly
+                        pk = [
+                            r[1]
+                            for r in con.execute(f"PRAGMA table_info({_quote(ref_table)})")
+                            if r[5]
+                        ]
+                        to_col = pk[0] if pk else None
+                    if to_col is not None:
+                        out.append((table, from_col, ref_table, to_col))
+            return out
+        finally:
+            con.close()
+
+    def distinct_values(self, table: str, column: str, limit: int) -> tuple[list[str], bool]:
+        con = self._connect()
+        try:
+            rows = con.execute(
+                f"SELECT DISTINCT {_quote(column)} FROM {_quote(table)} "
+                f"WHERE {_quote(column)} IS NOT NULL LIMIT {int(limit) + 1}"
+            ).fetchall()
+            values = [str(r[0]) for r in rows]
+            return values[:limit], len(values) > limit
         finally:
             con.close()
 
@@ -227,6 +282,41 @@ class DuckDBEngine:
             return columns, rows
         finally:
             cur.close()
+
+    def _query(self, sql: str, params: list[Any] | None = None) -> list[tuple[Any, ...]]:
+        with self._lock:
+            cur = self._con.cursor()
+        try:
+            return cur.execute(sql, params or []).fetchall()
+        finally:
+            cur.close()
+
+    def columns(self, table: str) -> list[tuple[str, str]]:
+        return [
+            (r[0], r[1])
+            for r in self._query(
+                "SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ? "
+                "AND NOT internal ORDER BY column_index",
+                [table],
+            )
+        ]
+
+    def foreign_keys(self) -> list[tuple[str, str, str, str]]:
+        out = []
+        for table, cols, ref_table, ref_cols in self._query(
+            "SELECT table_name, constraint_column_names, referenced_table, referenced_column_names "
+            "FROM duckdb_constraints() WHERE constraint_type = 'FOREIGN KEY'"
+        ):
+            out += [(table, c, ref_table, rc) for c, rc in zip(cols, ref_cols, strict=True)]
+        return out
+
+    def distinct_values(self, table: str, column: str, limit: int) -> tuple[list[str], bool]:
+        rows = self._query(
+            f"SELECT DISTINCT {_quote(column)} FROM {_quote(table)} "
+            f"WHERE {_quote(column)} IS NOT NULL LIMIT {int(limit) + 1}"
+        )
+        values = [str(r[0]) for r in rows]
+        return values[:limit], len(values) > limit
 
     def close(self) -> None:
         self._con.close()

@@ -17,5 +17,5 @@ The M1 baseline does **not** give these to the model, so that M2 can measure wha
 | Web/catalog customer | The **billing** customer (`ws_bill_customer_sk`, `cs_bill_customer_sk`) |
 | Customer location | The customer's **current** address (`c_current_addr_sk`) |
 | Demographics of a sale | The demographics recorded on the sale (`ss_cdemo_sk`, `ss_hdemo_sk`), not the customer's current ones |
-| Returned sales line | A store sales line with a matching store return on the same ticket and item |
+| Returned sales line | A store sales line with a matching store return on the same ticket and item; web/catalog lines match on order number and item |
 | Latest complete year | 2002 (2003 only has a few days of data) |
