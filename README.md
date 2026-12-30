@@ -21,7 +21,7 @@ Ask a business question in plain English; the agent writes SQL, runs it safely, 
 | Gemini 3.5 Flash-Lite | 40% [20, 60] | 25% | 100% | $4.15 |
 | Qwen2.5-Coder-1.5B | 10% [0, 25] | 0% | 15% | GPU only |
 
-95% bootstrap CIs in brackets. \*Paid-tier list prices as of 2026-12-26 (runs used the free tier); includes thinking tokens. Local: RTX A1000 6 GB laptop GPU, vLLM 0.36, BF16. A frontier-model baseline is pending (not on the Gemini free tier).
+95% bootstrap CIs in brackets. \*Paid-tier list prices as of 2026-12-26 (runs used the free tier); includes thinking tokens. Local: RTX A1000 6 GB laptop GPU, vLLM 0.36, BF16. Gemini Flash-Lite serves as the frontier reference: Gemini's frontier models aren't available on the free tier.
 
 **Paired comparisons** (`evalcore compare`, same questions):
 - **Flash-Lite vs Qwen 1.5B on BIRD: +32.8 points** [27.3, 38.0], McNemar p < 0.0001. This is the gap P3 (RL post-training) has to close.
