@@ -100,3 +100,14 @@ One entry per real failure. This becomes the README's "Failure analysis" section
 - **Symptom:** a commit went in although pyright reported an error.
 - **Root cause:** `make check | tail` in a shell without `pipefail`: the pipeline's status was `tail`'s (0), not `make`'s.
 - **Fix:** `set -o pipefail` in every command chain that gates a commit; the commit was amended before pushing.
+
+## 2026-12-30 — CI smoke eval failed because the daily quota ran out
+- **Symptom:** the last two CI runs failed with 26 of 30 smoke cases errored, all within the same second.
+- **Detected by:** CI job logs and the run artifact; local call log: 365 eval requests to the same model since the quota reset, plus five CI smoke runs × 30.
+- **Root cause:** local evals and CI share the free tier's 500 requests/day for the model. Once it was used up, the circuit breaker failed the remaining cases instantly, and the CI check counted them as pipeline errors. Two pushes 12 s apart also ran two smoke evals in parallel.
+- **Fix:**
+  - CI restores the response cache from the previous run, so unchanged prompts cost no quota.
+  - Docs-only pushes don't trigger CI.
+  - A newer push cancels the older run.
+  - `scripts/ci_smoke_check.py` reports quota exhaustion as a warning and fails only on other errors.
+- **Regression guard:** `tests/test_ci_smoke_check.py`.

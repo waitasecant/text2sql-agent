@@ -3,8 +3,15 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "evals/baselines/**", "evals/error_analysis/**"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "evals/baselines/**", "evals/error_analysis/**"]
   workflow_dispatch:
+
+# A newer push supersedes an older run: cancel it (saves runner time and model quota).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -55,6 +62,15 @@ jobs:
         with:
           path: data/bird
           key: bird-dev-${{ hashFiles('scripts/fetch_bird.py') }}
+      - name: Cache model and gold responses
+        # Identical prompts are answered from the cache, so the smoke eval only spends model
+        # quota when prompts change. Saved under a new key each run; restored from the latest.
+        if: steps.key.outputs.present == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .cache
+          key: eval-cache-${{ github.run_id }}
+          restore-keys: eval-cache-
       - name: Build cases
         if: steps.key.outputs.present == 'true'
         run: |
@@ -68,11 +84,10 @@ jobs:
             --set 'splits=[tune]' --limit 30 --set concurrency=4 --set task_params.rpm=10 \
             --set 'task_params.sampling={temperature: 0, max_tokens: 8192}' | tee smoke.txt
           uv run evalcore export ci-smoke --out smoke
-          errors=$(python3 -c "import json; print(json.load(open('smoke/ci-smoke.summary.json'))['summary']['errors'])")
           echo "### Smoke eval ($LLM_MODEL, 30 BIRD tune cases)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"; cat smoke.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
-          # Fail on infrastructure errors (API, gold execution), not on accuracy.
-          if [ "$errors" -gt 3 ]; then echo "::error::$errors cases errored"; exit 1; fi
+          # Fails on pipeline errors; daily-quota exhaustion is only a warning.
+          uv run python scripts/ci_smoke_check.py smoke/ci-smoke.cases.jsonl
       - uses: actions/upload-artifact@v7
         if: always() && steps.key.outputs.present == 'true'
         with:
