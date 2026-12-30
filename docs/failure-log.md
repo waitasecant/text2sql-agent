@@ -78,3 +78,25 @@ One entry per real failure. This becomes the README's "Failure analysis" section
 - **Detected by:** error analysis (`gold_rows: 100000` exactly).
 - **Fix:** a truncated gold result now makes the case an error ("unscoreable") instead of a miss. It affects 2 of 1,534 BIRD dev questions (found when executing all gold SQL). Committed baselines were scored before the fix; the effect is at most 1 question per run.
 - **Regression guard:** `test_truncated_gold_result_makes_case_unscoreable`.
+
+## 2026-12-30 — Winner's curse: a "significant" gain that didn't replicate
+- **Symptom:** schema linking improved Qwen on BIRD `tune` by +8.0 points (p = 0.03), but by −0.5 on `test` and +1.5 (p = 0.39) on the untouched `reserve` split.
+- **Detected by:** running the chosen configuration on `test`, then a pre-registered comparison on `reserve` (934 questions).
+- **Root cause:** six schema-rendering variants were compared on the same 200 `tune` questions and the best was picked. With that many comparisons, one reaching p < 0.05 by chance is likely, and the picked winner's score is inflated. The per-database breakdown also showed the `tune` gain and the `test` loss came from different databases, which is what noise looks like.
+- **Fix / protocol from now on:**
+  - limit the number of variants compared on `tune`;
+  - confirm any adopted change with one pre-registered comparison on a split not used for selection;
+  - report non-replications alongside the wins.
+- **Regression guard:** `reserve` stays a confirmation split; `test` numbers are reported but never used to choose.
+
+## 2026-12-30 — The M1 diagnosis of Qwen's errors was wrong
+- **Symptom:** M1 described Qwen's "no such column" errors as invented or mangled names, based on a few examples like `FRPM_Count_Ages_5_17`.
+- **Detected by:** classifying all 351 such errors on `reserve` against the real schema.
+- **Root cause:** generalising from memorable examples. In fact 90% are real columns placed on the wrong table alias; ~5% are invented, ~3–6% mangled.
+- **Fix:** README corrected. M4 targets the real pattern (feed back "column X exists in table Y").
+- **Lesson:** count, don't anecdote; the classification took one query.
+
+## 2026-12-30 — A commit with a failing type check
+- **Symptom:** a commit went in although pyright reported an error.
+- **Root cause:** `make check | tail` in a shell without `pipefail`: the pipeline's status was `tail`'s (0), not `make`'s.
+- **Fix:** `set -o pipefail` in every command chain that gates a commit; the commit was amended before pushing.

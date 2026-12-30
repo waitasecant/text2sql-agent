@@ -1,0 +1,87 @@
+{
+  "run": {
+    "run_id": "20261230-144256-1eaa93",
+    "name": "bird-test-qwen2.5-coder-1.5b-linked-all10",
+    "started_at": "2026-12-30 14:42:56.274083+00:00",
+    "finished_at": "2026-12-30 14:44:56.597920+00:00",
+    "git_sha": "b070e96774d96d0cccc71d1268b55618f4d166c4",
+    "git_dirty": false,
+    "config_hash": "e8b27570f277f3d7",
+    "config": {
+      "concurrency": 8,
+      "dataset": "data/evals/bird_dev.jsonl",
+      "dataset_sha256": "93062ad9d92364d1fade9b7db8ad4e322cc23b8e5a93a690bad5c19e4012f755",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "bird-test-qwen2.5-coder-1.5b-linked-all10",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "test"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "http://localhost:8000/v1",
+        "cache_mode": "refresh",
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "link_column_mode": "all",
+        "link_top_k": 10,
+        "max_rows": 100000,
+        "model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+        "pred_timeout_s": 30,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 512,
+          "temperature": 0
+        },
+        "schema_mode": "linked",
+        "semantic_path": "data/semantic/bird/{db_id}.yaml",
+        "use_evidence": true
+      }
+    },
+    "n_cases": 400
+  },
+  "summary": {
+    "n": 400,
+    "errors": 1,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.285,
+        "ci95": [
+          0.2425,
+          0.33
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.2575,
+        "ci95": [
+          0.215,
+          0.3
+        ]
+      },
+      "executed": {
+        "mean": 0.5525,
+        "ci95": [
+          0.505,
+          0.6
+        ]
+      }
+    },
+    "latency_p50_ms": 1943.46,
+    "latency_p95_ms": 4180.500999999994,
+    "input_tokens": 936435,
+    "output_tokens": 23941,
+    "cost_usd": 0.0,
+    "cost_per_1k_usd": 0.0
+  }
+}

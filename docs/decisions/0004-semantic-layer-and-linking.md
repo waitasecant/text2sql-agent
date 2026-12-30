@@ -25,3 +25,10 @@ Prompts are also large: the full TPC-DS schema is ~10.8k tokens per question. We
 - **Two pruning styles,** chosen per dataset by EX on `tune`: whole tables (`link_column_mode: all`) or selected columns only.
 - **The TPC-DS linker rules were developed on 10 tune questions.** On 30 new, unseen questions, coverage at top-20 dropped from 100% to 93% (tune) and 87% (test). That's the honest estimate, and the gap is reported.
 - **Prompts for `linked` mode differ per question,** so they get less benefit from prefix caching than `full` mode, where every question on a database shares the schema prefix. This is a trade-off to quantify in P5.
+
+## Results (2026-12-30)
+- **TPC-DS (large schema):** linking adopted.
+  - Flash-Lite `tune` 72% → 100% (p = 0.016); `test` 74.3% → 88.6%.
+  - Prompts ~3.4× smaller.
+- **BIRD (small schemas):** no effect for Qwen in the pre-registered `reserve` comparison (+1.5, p = 0.39). The Flash-Lite `tune` comparison decides BIRD's default.
+- **`described` mode** (all tables + descriptions) helps Flash-Lite on TPC-DS (72% → 96% on `tune`) but costs ~40% more tokens than `full`. `linked` gets the same or better accuracy with ~3.5× fewer tokens than `described`.

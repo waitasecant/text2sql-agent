@@ -2,7 +2,9 @@
 
 Ask a business question in plain English; the agent writes SQL, runs it safely, fixes its own errors and explains the answer. Evaluated by **execution accuracy (EX)**: does the predicted query return the same result as the gold query?
 
-**Status: M1 complete (baseline + eval loop + error analysis).** Numbers below are the zero-shot baselines that later milestones must beat. Same prompt for every model: CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0.
+**Status: M2 complete (semantic layer + schema linking).** The M1 tables below are zero-shot baselines on the full schema (CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0); M2 results follow.
+
+**M2 headline:** on our TPC-DS business questions (24 tables, 425 columns), the semantic layer + schema linking lifts Gemini 3.1 Flash-Lite from **74.3% to 88.6%** on unseen `test` questions (glossary-dependent questions: 66.7% → 85.2%) while cutting prompt size **3.4×** and cost per question by 17%. On BIRD's small schemas (~75 columns), linking has no measurable effect (pre-registered check on 934 held-out questions: +1.5 points, p = 0.39).
 
 **BIRD dev `test` (n=400)**
 
@@ -29,11 +31,47 @@ Ask a business question in plain English; the agent writes SQL, runs it safely, 
 - **3.1 vs 3.5 Flash-Lite on TPC-DS: +35 points, p = 0.04**, entirely on glossary-dependent questions. Both always execute; 3.5 picks a different but plausible business definition (e.g. a different revenue column). M2's semantic layer should close this gap.
 - **BIRD evidence is worth +6.2 points** [2.2, 10.2] to Qwen (p = 0.004). That's the knowledge a semantic layer has to supply when nobody writes per-question hints.
 
-**Main failure (small model):** 150 of 400 BIRD failures (38%) are *"no such column"*: Qwen invents column names, e.g. `FRPM_Count_Ages_5_17` for `` `FRPM Count (Ages 5-17)` ``. On TPC-DS's 24-table, 10.8k-token schema, it mixes up columns across tables. Schema linking (M2) is the next lever.
+**Main failure (small model):** 150 of 400 BIRD failures (38%) are *"no such column"*. Measured on 934 held-out questions in M2, **90% of these are real columns placed on the wrong table or alias** (e.g. `T1.WBC` when `WBC` is in `Laboratory AS T2`); only ~5% are invented names. The database error says exactly what's wrong, which makes this the target for M4's self-correction.
 
 **Comparator gap:** BIRD-official EX is 2.7–3.8 points above strict EX on the same predictions, because it ignores duplicate rows and row order. Strict EX is the one later used as the RL reward.
 
 **Main model: Gemini 3.1 Flash-Lite**, chosen on `tune`, not `test` ([ADR 0003](docs/decisions/0003-model-selection-on-tune.md)): it ties 3.5 Flash-Lite on quality (+3.0 points, p = 0.29) but is 25% cheaper with less than half the p95 latency.
+
+## Semantic layer + schema linking (M2)
+**What it does** ([ADR 0004](docs/decisions/0004-semantic-layer-and-linking.md)):
+- **Semantic layer:** the live schema plus a YAML overlay with descriptions, value formats, join rules and a business glossary. For BIRD it's generated from BIRD's column-description files; for TPC-DS it's curated in [`semantic/tpcds.yaml`](semantic/tpcds.yaml).
+- **Schema linking** ([`linking.py`](src/text2sql/linking.py)) picks the tables, columns, glossary terms and stored values each question needs, combining:
+  - BM25 keyword search;
+  - local embeddings (bge-small);
+  - value matching;
+  - foreign-key join closure.
+- **Prompt rendering:** only that slice goes into the prompt, with descriptions as SQL comments.
+
+**Linking recall, measured offline with no LLM calls** ([`scripts/eval_linking.py`](scripts/eval_linking.py)): does the pruned schema keep every table and column the gold query uses?
+
+| | Kept | Questions fully covered |
+|---|---|---|
+| TPC-DS, top-20 selected columns | ~60 of 425 columns | 100% on the 10 questions the rules were developed on; **93% / 87%** on 30 unseen tune / test questions |
+| BIRD, top-10 whole tables | ~57 of ~75 columns | 98.5% (`tune`) |
+
+**End-to-end EX** (`linked` = semantic slice; `described` = every table + descriptions + glossary; `full` = M1):
+
+| | full | described | linked | linked vs full (paired) |
+|---|---|---|---|---|
+| Flash-Lite, TPC-DS `tune` (25) | 72.0% | 96.0% | **100%** | +28.0 [12, 48], p = 0.016 |
+| Flash-Lite, TPC-DS `test` (35) | 74.3% | – | **88.6%** | +14.3 [−5.7, 34.3], p = 0.27 |
+| Qwen 1.5B, TPC-DS `test` (35) | 5.7% | – | 14.3% | +8.6 [0, 20], p = 0.25 |
+| Qwen 1.5B, BIRD `tune` (200) | 28.5% | 24.0% | 36.5% | +8.0 [1.5, 14.5], p = 0.03 |
+| Qwen 1.5B, BIRD `test` (400) | 29.0% | – | 28.5% | −0.5 [−5.2, 4.2], p = 0.92 |
+| **Qwen 1.5B, BIRD `reserve` (934), pre-registered** | 28.5% | – | 30.0% | **+1.5 [−1.5, 4.6], p = 0.39** |
+
+Prompt size and cost (Flash-Lite, TPC-DS test): ~13.0k → **~3.8k tokens per question**; $1.36 → $1.12 per 1k questions.
+
+**What we learned:**
+- **Linking pays off when schemas are large.** On TPC-DS the model sees ~60 relevant columns instead of 425, plus the business definitions, and the "plausible but wrong definition" failures from M1 mostly disappear.
+- **On small schemas it doesn't matter.** BIRD databases already fit, and Qwen's main error (right column, wrong table) isn't caused by schema size.
+- **Beware the best of many variants.** The +8 on BIRD `tune` came from picking the best of six variants on 200 questions. It didn't replicate on `test` or on the pre-registered `reserve` check: a textbook winner's curse, documented in the [failure log](docs/failure-log.md).
+- **Agent configuration:** `linked` mode for large schemas (TPC-DS: selected columns, top-20, with descriptions). For BIRD the choice for the main model is pending a Flash-Lite `tune` run (quota).
 
 ## Error analysis (M1)
 50 of the main model's 72 failures on BIRD `tune`, read and labelled by hand ([labels](evals/error_analysis/bird-tune-gemini-3.1-flash-lite-zeroshot.yaml)):
