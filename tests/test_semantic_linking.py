@@ -137,3 +137,13 @@ def test_render_semantic_shows_descriptions_joins_and_definitions(shop: SQLiteEn
     assert "- orders.customer_id = customer.customer_id" in text
     assert "- revenue: Sum of net_amount." in text
     assert "audit_log" not in text
+    plain = render_semantic(
+        layer,
+        shop,
+        tables=link.tables,
+        foreign_keys=link.foreign_keys,
+        terms=link.terms,
+        describe=False,
+    )
+    assert "Customer orders" not in plain and "Net amount paid" not in plain
+    assert "- orders.customer_id = customer.customer_id" in plain

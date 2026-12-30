@@ -64,8 +64,14 @@ def render_semantic(
     sample_rows: int = 3,
     max_value_chars: int = 40,
     max_comment_chars: int = 160,
+    describe: bool = True,
 ) -> str:
-    """Render ``tables`` (table -> columns); None means every table and column."""
+    """Render ``tables`` (table -> columns); None means every table and column.
+
+    ``describe=False`` drops table/column descriptions (plain CREATE TABLE + example rows),
+    keeping join paths, definitions and matched values: for models that do worse with more
+    text in the prompt.
+    """
     chosen = tables or {t.name: list(t.columns) for t in layer.tables.values()}
     fks = list(layer.foreign_keys if foreign_keys is None else foreign_keys)
     if tables is None:
@@ -74,14 +80,14 @@ def render_semantic(
     for tname, cols in chosen.items():
         table = layer.tables[tname]
         lines = []
-        if table.description:
+        if describe and table.description:
             lines.append(f"-- {_comment(table.description, 300)}")
         lines.append(f"CREATE TABLE {quote_ident(tname)} (")
         defs = []
         for cname in cols:
             col = table.columns[cname]
-            note = col.description
-            if col.values:
+            note = col.description if describe else ""
+            if describe and col.values:
                 note = f"{note}; values: {col.values}" if note else f"values: {col.values}"
             d = f"  {quote_ident(cname)} {col.type or ''}".rstrip()
             defs.append((d, _comment(note, max_comment_chars) if note else ""))

@@ -14,7 +14,8 @@ Task-only params:
     schema_mode: full (M1: all CREATE TABLEs + rows) | described (semantic layer, all tables)
         | linked (semantic layer, only linked tables/columns + matched terms and values),
     semantic_path (overlay template, e.g. data/semantic/bird/{db_id}.yaml),
-    link_top_k (default 20), link_column_mode (selected|all), link_values (default true)
+    link_top_k (default 20), link_column_mode (selected|all), link_values (default true),
+    describe (default true: include semantic-layer descriptions as column comments)
 Scorer-only params:
     gold_timeout_s (default 300), gold_cache_path
 """
@@ -105,6 +106,7 @@ class Text2SqlTask:
         self.link_top_k: int = params.get("link_top_k", 20)
         self.link_column_mode = params.get("link_column_mode", "selected")
         self.link_values: bool = params.get("link_values", True)
+        self.describe: bool = params.get("describe", True)
         self._layers: dict[str, SemanticLayer] = {}
         self._linkers: dict[str, SchemaLinker] = {}
         self._build_lock = threading.Lock()
@@ -148,7 +150,7 @@ class Text2SqlTask:
                 key = f"described:{path}"
                 if key not in self._schemas:
                     self._schemas[key] = render_semantic(
-                        layer, engine, sample_rows=self.sample_rows
+                        layer, engine, sample_rows=self.sample_rows, describe=self.describe
                     )
             return self._schemas[key], {}
         link = self._linker(path, db_id).link(
@@ -165,6 +167,7 @@ class Text2SqlTask:
             terms=link.terms,
             values=link.values,
             sample_rows=self.sample_rows,
+            describe=self.describe,
         )
         details = {
             "tables": {t: len(c) for t, c in link.tables.items()},
