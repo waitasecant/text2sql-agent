@@ -12,6 +12,10 @@ task_params:
   base_url: ${LLM_BASE_URL}
   use_evidence: true
   sample_rows: 3
+  schema_mode: full          # full | described | linked (M2)
+  semantic_path: semantic/tpcds.yaml
+  link_top_k: 20
+  link_column_mode: selected
   sampling: {temperature: 0, max_tokens: 512}
   pred_timeout_s: 30
   max_rows: 100000

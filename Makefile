@@ -26,6 +26,7 @@ check: lint test
 data:
 	uv run python scripts/fetch_bird.py
 	uv run python scripts/make_bird_cases.py
+	uv run python scripts/build_bird_semantic.py
 	uv run python scripts/make_tpcds.py
 	uv run python scripts/make_tpcds_cases.py
 
