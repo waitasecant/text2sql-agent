@@ -1,0 +1,1595 @@
+run_id: 20261230-123332-9ce42e
+run_name: bird-tune-gemini-3.1-flash-lite-zeroshot
+model: gemini-3.1-flash-lite
+failed_in_run: 72
+sampled: 50
+seed: 0
+categories:
+  schema_linking: wrong or invented table/column
+  value_mismatch: literal doesn't match stored value (case, format, abbreviation)
+  join: missing, wrong or fan-out join
+  aggregation: wrong aggregate, GROUP BY, DISTINCT or HAVING
+  filter_logic: wrong WHERE condition, comparison or NULL handling
+  evidence_misuse: ignored or misapplied the evidence hint
+  output_shape: extra/missing/wrong columns or rows (e.g. LIMIT) though logic is right
+  ordering: wrong ORDER BY direction or tie handling
+  dialect: function or syntax the engine doesn't support
+  gold_wrong: the gold SQL itself is wrong or ambiguous; prediction is defensible
+  other: explain in notes
+
+cases:
+- case_id: bird-dev-1000
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: Which racetrack hosted the most recent race? Indicate the full location.
+  evidence: 'full location refers to location+country; most recent race = MAX(date)
+
+
+    '
+  gold_sql: |
+    SELECT T1.location FROM circuits AS T1 INNER JOIN races AS T2 ON T1.circuitId = T2.circuitId ORDER BY T2.date DESC LIMIT 1
+  pred_sql: |
+    SELECT T1.location || ', ' || T1.country
+    FROM circuits AS T1
+    JOIN races AS T2 ON T1.circuitId = T2.circuitId
+    ORDER BY T2.date DESC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - Abu Dhabi
+  gold_rows: 1
+  pred_preview:
+  - - Abu Dhabi, UAE
+  pred_rows: 1
+  labels: [gold_wrong, output_shape]
+  notes: 'Evidence defines full location = location+country; gold returns location only, pred follows the evidence.'
+- case_id: bird-dev-1012
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: What was the position of the circuits during Lewis Hamilton's fastest lap in a Formula_1 race?
+  evidence: fastest lap refers to MIN(time)
+  gold_sql: |
+    SELECT T1.position FROM lapTimes AS T1 INNER JOIN drivers AS T2 on T1.driverId = T2.driverId WHERE T2.forename = 'Lewis' AND T2.surname = 'Hamilton' ORDER BY T1.time ASC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1.position
+    FROM lapTimes AS T1
+    JOIN drivers AS T2
+      ON T1.driverId = T2.driverId
+    WHERE
+      T2.forename = 'Lewis' AND T2.surname = 'Hamilton'
+    ORDER BY
+      T1.milliseconds ASC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '5'
+  gold_rows: 1
+  pred_preview:
+  - - '4'
+  pred_rows: 1
+  labels: [gold_wrong]
+  notes: 'Gold sorts lap `time` as text; pred sorts by milliseconds (numerically correct).'
+- case_id: bird-dev-1015
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:moderate
+  question: In which Formula_1 race was the lap record for the Austrian Grand Prix Circuit set?
+  evidence: lap record means the fastest time recorded which refers to time
+  gold_sql: |
+    WITH fastest_lap_times AS ( SELECT T1.raceId, T1.FastestLapTime, (CAST(SUBSTR(T1.FastestLapTime, 1, INSTR(T1.FastestLapTime, ':') - 1) AS REAL) * 60) + (CAST(SUBSTR(T1.FastestLapTime, INSTR(T1.FastestLapTime, ':') + 1, INSTR(T1.FastestLapTime, '.') - INSTR(T1.FastestLapTime, ':') - 1) AS REAL)) + (CAST(SUBSTR(T1.FastestLapTime, INSTR(T1.FastestLapTime, '.') + 1) AS REAL) / 1000) as time_in_seconds FROM results AS T1 WHERE T1.FastestLapTime IS NOT NULL ) SELECT T2.name FROM races AS T2 INNER JOIN circuits AS T3 on T2.circuitId = T3.circuitId INNER JOIN results AS T1 on T2.raceId = T1.raceId INNER JOIN ( SELECT MIN(fastest_lap_times.time_in_seconds) as min_time_in_seconds FROM fastest_lap_times INNER JOIN races AS T2 on fastest_lap_times.raceId = T2.raceId INNER JOIN circuits AS T3 on T2.circuitId = T3.circuitId WHERE T2.name = 'Austrian Grand Prix') AS T4 ON (CAST(SUBSTR(T1.FastestLapTime, 1, INSTR(T1.FastestLapTime, ':') - 1) AS REAL) * 60) + (CAST(SUBSTR(T1.FastestLapTime, INSTR(T1.FastestLapTime, ':') + 1, INSTR(T1.FastestLapTime, '.') - INSTR(T1.FastestLapTime, ':') - 1) AS REAL)) + (CAST(SUBSTR(T1.FastestLapTime, INSTR(T1.FastestLapTime, '.') + 1) AS REAL) / 1000) = T4.min_time_in_seconds WHERE T2.name = 'Austrian Grand Prix'
+  pred_sql: |
+    SELECT
+      r.name
+    FROM races r
+    JOIN circuits c ON r.circuitId = c.circuitId
+    JOIN lapTimes lt ON r.raceId = lt.raceId
+    WHERE c.name LIKE '%Austria%'
+    ORDER BY lt.milliseconds ASC
+    LIMIT 1;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Austrian Grand Prix
+  gold_rows: 1
+  pred_preview: []
+  pred_rows: 0
+  labels: [value_mismatch, schema_linking]
+  notes: "Filtered circuit name LIKE '%Austria%' (no match) instead of race name 'Austrian Grand Prix'; used lapTimes instead of results.FastestLapTime."
+- case_id: bird-dev-1080
+  db_id: european_football_2
+  tags:
+  - db:european_football_2
+  - difficulty:moderate
+  question: Among the players whose preferred foot was the left foot when attacking, how many of them
+    would remain in his position when the team attacked?
+  evidence: preferred foot when attacking was the left refers to preferred_foot = 'left'; players who
+    would remain in his position when the team attacked refers to attacking_work_rate = 'low';
+  gold_sql: |
+    SELECT COUNT(player_api_id) FROM Player_Attributes WHERE preferred_foot = 'left' AND attacking_work_rate = 'low'
+  pred_sql: |
+    SELECT
+      count(DISTINCT player_api_id)
+    FROM Player_Attributes
+    WHERE
+      preferred_foot = 'left' AND attacking_work_rate = 'low';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1569'
+  gold_rows: 1
+  pred_preview:
+  - - '189'
+  pred_rows: 1
+  labels: [gold_wrong, aggregation]
+  notes: "Player_Attributes has many rows per player; 'how many of them' = distinct players (pred); gold counts rows."
+- case_id: bird-dev-1086
+  db_id: european_football_2
+  tags:
+  - db:european_football_2
+  - difficulty:simple
+  question: What's the heading accuracy of Ariel Borysiuk?
+  evidence: ''
+  gold_sql: |
+    SELECT t2.heading_accuracy FROM Player AS t1 INNER JOIN Player_Attributes AS t2 ON t1.player_api_id = t2.player_api_id WHERE t1.player_name = 'Ariel Borysiuk'
+  pred_sql: |
+    SELECT
+      T1.heading_accuracy
+    FROM Player_Attributes AS T1
+    JOIN Player AS T2
+      ON T1.player_api_id = T2.player_api_id
+    WHERE
+      T2.player_name = 'Ariel Borysiuk'
+    ORDER BY
+      T1.date DESC
+    LIMIT 1;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '52'
+  - - '52'
+  - - '52'
+  - - '52'
+  - - '52'
+  gold_rows: 24
+  pred_preview:
+  - - '52'
+  pred_rows: 1
+  labels: [output_shape, gold_wrong]
+  notes: 'Attributes are a time series: pred returns the latest value, gold all 24 snapshots. Ambiguous; pred defensible.'
+- case_id: bird-dev-1118
+  db_id: european_football_2
+  tags:
+  - db:european_football_2
+  - difficulty:simple
+  question: List down the name of players who are 35 years old and above.
+  evidence: 35 years old and above refers to datetime(CURRENT_TIMESTAMP,'localtime') - datetime(birthday)
+    > 34
+  gold_sql: |
+    SELECT player_name FROM Player WHERE CAST((JULIANDAY('now') - JULIANDAY(birthday)) AS REAL) / 365 >= 35
+  pred_sql: |
+    SELECT player_name
+    FROM Player
+    WHERE (strftime('%Y', 'now') - strftime('%Y', birthday)) - (strftime('%m-%d', 'now') < strftime('%m-%d', birthday)) >= 35;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Aaron Cresswell
+  - - Aaron Doran
+  - - Aaron Galindo
+  - - Aaron Hughes
+  - - Aaron Hunt
+  gold_rows: 8739
+  pred_preview:
+  - - Aaron Cresswell
+  - - Aaron Doran
+  - - Aaron Galindo
+  - - Aaron Hughes
+  - - Aaron Hunt
+  pred_rows: 8731
+  labels: [evidence_misuse, gold_wrong]
+  notes: "Pred computes exact age instead of the evidence formula. Both use 'now', so the gold result drifts over time."
+- case_id: bird-dev-1168
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:challenging
+  question: The oldest SJS patient's medical laboratory work was completed on what date, and what age
+    was the patient when they initially arrived at the hospital?
+  evidence: The larger the birthday value, the younger the person is, and vice versa; 'SJS' refers to
+    diagnosis; (SUBTRACT(year(`First Date`)), year(Birthday)); age of the patients when they initially
+    arrived at the hospital refers to year(Birthday)
+  gold_sql: |
+    SELECT T1.Date, STRFTIME('%Y', T2.`First Date`) - STRFTIME('%Y', T2.Birthday),T2.Birthday FROM Laboratory AS T1 INNER JOIN Patient AS T2 ON T1.ID = T2.ID WHERE T2.Diagnosis = 'SJS' AND T2.Birthday IS NOT NULL ORDER BY T2.Birthday ASC LIMIT 1
+  pred_sql: |
+    SELECT
+      L.Date,
+      strftime('%Y', P."First Date") - strftime('%Y', P.Birthday) AS Age
+    FROM Patient AS P
+    JOIN Laboratory AS L
+      ON P.ID = L.ID
+    WHERE
+      P.Diagnosis = 'SJS'
+    ORDER BY
+      P.Birthday ASC
+    LIMIT 1;
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - '1981-07-31'
+    - '69'
+    - '1917-04-18'
+  gold_rows: 1
+  pred_preview:
+  - - '1981-07-31'
+    - '69'
+  pred_rows: 1
+  labels: [gold_wrong, output_shape]
+  notes: "Gold returns an extra Birthday column the question doesn't ask for."
+- case_id: bird-dev-1203
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:simple
+  question: How many patients who were female got white blood cells that were below 3.5?
+  evidence: female refers to SEX = 'F'; white blood cells that were below 3.5 refers to WBC < 3.5
+  gold_sql: |
+    SELECT COUNT(T1.ID) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T2.WBC < 3.5 AND T1.SEX = 'F'
+  pred_sql: |
+    SELECT count(DISTINCT T1.ID) FROM Patient AS T1 JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T1.SEX = 'F' AND T2.WBC < 3.5;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '641'
+  gold_rows: 1
+  pred_preview:
+  - - '88'
+  pred_rows: 1
+  labels: [gold_wrong, aggregation]
+  notes: "'How many patients': gold counts lab rows (641), pred distinct patients (88)."
+- case_id: bird-dev-1217
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:moderate
+  question: For all patient born in 1982, state if their albumin is within normal range.
+  evidence: Year(Birthday) = '1982'; albumin is within normal range refers to ALB between 3.5 and 5.5
+  gold_sql: |
+    SELECT CASE WHEN T2.ALB >= 3.5 AND T2.ALB <= 5.5 THEN 'normal' ELSE 'abnormal' END FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE STRFTIME('%Y', T1.Birthday) = '1982'
+  pred_sql: |
+    SELECT
+      T1.ID,
+      CASE
+        WHEN T2.ALB BETWEEN 3.5 AND 5.5 THEN 'Yes'
+        ELSE 'No'
+      END AS IsAlbuminNormal
+    FROM Patient AS T1
+    JOIN Laboratory AS T2
+      ON T1.ID = T2.ID
+    WHERE
+      strftime('%Y', T1.Birthday) = '1982';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - normal
+  - - normal
+  - - normal
+  - - normal
+  - - normal
+  gold_rows: 35
+  pred_preview:
+  - - '102490'
+    - 'Yes'
+  - - '102490'
+    - 'Yes'
+  - - '102490'
+    - 'Yes'
+  - - '102490'
+    - 'Yes'
+  - - '102490'
+    - 'Yes'
+  pred_rows: 35
+  labels: [output_shape, gold_wrong]
+  notes: "Pred adds an ID column and Yes/No labels; gold uses 'normal'/'abnormal'. Label strings are arbitrary."
+- case_id: bird-dev-1222
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:simple
+  question: How many male patients are are with creatinine index out of the normal range?
+  evidence: creatinine (CRE) out of the normal range refers to CRE > = 1.5; Male refers to Sex = 'M'
+  gold_sql: |
+    SELECT COUNT(T1.ID) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T2.CRE >= 1.5 AND T1.SEX = 'M'
+  pred_sql: |
+    SELECT count(DISTINCT T1.ID) FROM Patient AS T1 JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T1.SEX = 'M' AND T2.CRE >= 1.5;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '320'
+  gold_rows: 1
+  pred_preview:
+  - - '7'
+  pred_rows: 1
+  labels: [gold_wrong, aggregation]
+  notes: 'Same as 1203: gold counts lab rows, not patients.'
+- case_id: bird-dev-1275
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:moderate
+  question: Among the patients who has a normal level of anti-centromere and a normal level of anti-SSB,
+    how many of them are male?
+  evidence: normal level of anti-centromere refers to CENTROMEA IN('-', '+-'); normal level of anti-SSB
+    refers to SSB IN('-', '+-'); male refers to Sex = 'M'; Should consider DISTINCT in the final result;
+  gold_sql: |
+    SELECT COUNT(DISTINCT T1.ID) FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T2.CENTROMEA IN ('negative', '0') AND T2.SSB IN ('negative', '0') AND T1.SEX = 'M'
+  pred_sql: |
+    SELECT count(DISTINCT T1.ID) FROM Patient AS T1 JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T1.SEX = 'M' AND T2.CENTROMEA IN ('-', '+-') AND T2.SSB IN ('-', '+-');
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1'
+  gold_rows: 1
+  pred_preview:
+  - - '0'
+  pred_rows: 1
+  labels: [gold_wrong, value_mismatch]
+  notes: "Evidence says values '-', '+-'; gold uses 'negative', '0'. Pred follows the evidence."
+- case_id: bird-dev-1284
+  db_id: thrombosis_prediction
+  tags:
+  - db:thrombosis_prediction
+  - difficulty:moderate
+  question: For the patient with the highest lactate dehydrogenase in the normal range, when was his or
+    her data first recorded?
+  evidence: highest lactate dehydrogenase in the normal range refers to MAX(LDH < 500); when the data
+    first recorded refers to MIN(First Date);
+  gold_sql: |
+    SELECT T1.`First Date` FROM Patient AS T1 INNER JOIN Laboratory AS T2 ON T1.ID = T2.ID WHERE T2.LDH < 500 ORDER BY T2.LDH ASC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1."First Date"
+    FROM Patient AS T1
+    JOIN Laboratory AS T2
+      ON T1.ID = T2.ID
+    WHERE
+      T2.LDH < 500
+    ORDER BY
+      T2.LDH DESC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1992-05-11'
+  gold_rows: 1
+  pred_preview:
+  - - '1992-09-21'
+  pred_rows: 1
+  labels: [gold_wrong, ordering]
+  notes: "'Highest LDH': pred sorts DESC (right); gold sorts ASC."
+- case_id: bird-dev-1366
+  db_id: student_club
+  tags:
+  - db:student_club
+  - difficulty:simple
+  question: List all the members who attended the event "October Meeting".
+  evidence: '''October Meeting'' is an event name;'
+  gold_sql: |
+    SELECT DISTINCT T3.member_id FROM event AS T1 INNER JOIN attendance AS T2 ON T1.event_id = T2.link_to_event INNER JOIN member AS T3 ON T2.link_to_member = T3.member_id WHERE T1.event_name = 'October Meeting'
+  pred_sql: |
+    SELECT
+      T2.first_name,
+      T2.last_name
+    FROM attendance AS T1
+    JOIN member AS T2
+      ON T1.link_to_member = T2.member_id
+    JOIN event AS T3
+      ON T1.link_to_event = T3.event_id
+    WHERE
+      T3.event_name = 'October Meeting';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - recD078PnS3x2doBe
+  - - recP6DJPyi5donvXL
+  - - recEFd8s6pkrTt4Pz
+  - - rec28ORZgcm1dtqBZ
+  - - recf4UKTfipCzgcSA
+  gold_rows: 23
+  pred_preview:
+  - - Phillip
+    - Cullen
+  - - Katy
+    - Balentine
+  - - Matthew
+    - Snay
+  - - Luisa
+    - Guidi
+  - - Garrett
+    - Gerke
+  pred_rows: 23
+  labels: [output_shape, gold_wrong]
+  notes: 'Member names (pred) vs member ids (gold); question is ambiguous.'
+- case_id: bird-dev-1391
+  db_id: student_club
+  tags:
+  - db:student_club
+  - difficulty:simple
+  question: What is the ratio between students majored in finance and physics?
+  evidence: DIVDE(SUM(major_name = 'Finance'), SUM(major_name = 'Physics'))
+  gold_sql: |
+    SELECT SUM(CASE WHEN major_name = 'Finance' THEN 1 ELSE 0 END) / SUM(CASE WHEN major_name = 'Physics' THEN 1 ELSE 0 END) AS ratio FROM major
+  pred_sql: |
+    SELECT CAST(SUM(CASE WHEN T2.major_name = 'Finance' THEN 1 ELSE 0 END) AS REAL) / SUM(CASE WHEN T2.major_name = 'Physics' THEN 1 ELSE 0 END) FROM member AS T1 JOIN major AS T2 ON T1.link_to_major = T2.major_id;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1'
+  gold_rows: 1
+  pred_preview:
+  - - None
+  pred_rows: 1
+  labels: [gold_wrong]
+  notes: 'Gold counts rows in `major` (=1, integer division); pred counts students as asked and gets NULL (no physics students). Question is ill-posed.'
+- case_id: bird-dev-1404
+  db_id: student_club
+  tags:
+  - db:student_club
+  - difficulty:moderate
+  question: Identify the type of expenses and their total value approved for 'October Meeting' event.
+  evidence: total value refers to SUM(cost); 'October Meeting' is an event name;
+  gold_sql: |
+    SELECT T1.type, SUM(T3.cost) FROM event AS T1 INNER JOIN budget AS T2 ON T1.event_id = T2.link_to_event INNER JOIN expense AS T3 ON T2.budget_id = T3.link_to_budget WHERE T1.event_name = 'October Meeting'
+  pred_sql: |
+    SELECT
+      T1.expense_description,
+      SUM(T1.cost)
+    FROM expense AS T1
+    JOIN budget AS T2
+      ON T1.link_to_budget = T2.budget_id
+    JOIN event AS T3
+      ON T2.link_to_event = T3.event_id
+    WHERE
+      T3.event_name = 'October Meeting' AND T1.approved = 'true'
+    GROUP BY
+      T1.expense_description;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Meeting
+    - '175.39'
+  gold_rows: 1
+  pred_preview:
+  - - Pizza
+    - '51.81'
+  - - Posters
+    - '54.25'
+  - - Water, chips, cookies
+    - '69.33'
+  pred_rows: 3
+  labels: [gold_wrong, aggregation]
+  notes: 'Gold returns the event type and an unfiltered total; question asks for approved expense types. Pred defensible.'
+- case_id: bird-dev-1407
+  db_id: student_club
+  tags:
+  - db:student_club
+  - difficulty:simple
+  question: Among the budgets for Advertising, list out top three which have the most budgeted amount?
+  evidence: MAX(amount) where category = 'Advertisement'
+  gold_sql: |
+    SELECT budget_id FROM budget WHERE category = 'Advertisement' ORDER BY amount DESC LIMIT 3
+  pred_sql: |
+    SELECT
+      amount
+    FROM budget
+    WHERE
+      category = 'Advertisement'
+    ORDER BY
+      amount DESC
+    LIMIT 3;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - recvKTAWAFKkVNnXQ
+  - - rec0QmEc3cSQFQ6V2
+  - - recFZ47e0eVqcQD9O
+  gold_rows: 3
+  pred_preview:
+  - - '150'
+  - - '75'
+  - - '75'
+  pred_rows: 3
+  labels: [output_shape]
+  notes: 'Returned amounts instead of identifying the budgets.'
+- case_id: bird-dev-1441
+  db_id: student_club
+  tags:
+  - db:student_club
+  - difficulty:moderate
+  question: How many members have education major in the College of Education & Human Services?
+  evidence: '''education'' is the major name; ''Member'' is a position of club;'
+  gold_sql: |
+    SELECT COUNT(T1.member_id) FROM member AS T1 INNER JOIN major AS T2 ON T2.major_id = T1.link_to_major WHERE T1.position = 'Member' AND T2.major_name LIKE '%Education%' AND T2.college = 'College of Education & Human Services'
+  pred_sql: |
+    SELECT
+      count(*)
+    FROM member AS T1
+    JOIN major AS T2
+      ON T1.link_to_major = T2.major_id
+    WHERE
+      T2.major_name = 'Education' AND T2.college = 'College of Education & Human Services';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '2'
+  gold_rows: 1
+  pred_preview:
+  - - '0'
+  pred_rows: 1
+  labels: [value_mismatch, evidence_misuse]
+  notes: "major_name = 'Education' exact (0 rows) vs LIKE; ignored position = 'Member' from the evidence."
+- case_id: bird-dev-145
+  db_id: financial
+  tags:
+  - db:financial
+  - difficulty:moderate
+  question: Who are the account holder identification numbers whose who have transactions on the credit
+    card with the amount is less than the average, in 1998?
+  evidence: Operation = 'VYBER KARTOU' refers to credit card withdrawal
+  gold_sql: |
+    SELECT T1.account_id FROM trans AS T1 INNER JOIN account AS T2 ON T1.account_id = T2.account_id WHERE STRFTIME('%Y', T1.date) = '1998' AND T1.operation = 'VYBER KARTOU' AND T1.amount < (SELECT AVG(amount) FROM trans WHERE STRFTIME('%Y', date) = '1998')
+  pred_sql: |
+    SELECT DISTINCT
+      d.client_id
+    FROM trans t
+    JOIN disp d ON t.account_id = d.account_id
+    WHERE t.operation = 'VYBER KARTOU'
+      AND strftime('%Y', t.date) = '1998'
+      AND t.amount < (
+        SELECT
+          AVG(amount)
+        FROM trans
+        WHERE operation = 'VYBER KARTOU'
+          AND strftime('%Y', date) = '1998'
+      );
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '14'
+  - - '14'
+  - - '14'
+  - - '14'
+  - - '14'
+  gold_rows: 4484
+  pred_preview:
+  - - '19'
+  - - '41'
+  - - '51'
+  - - '56'
+  - - '57'
+  pred_rows: 770
+  labels: [filter_logic, gold_wrong]
+  notes: 'Pred averages card withdrawals only and returns client ids; gold averages all 1998 transactions and returns duplicate account ids. Ambiguous.'
+- case_id: bird-dev-1477
+  db_id: debit_card_specializing
+  tags:
+  - db:debit_card_specializing
+  - difficulty:simple
+  question: Which year recorded the most gas use paid in EUR?
+  evidence: ''
+  gold_sql: |
+    SELECT SUBSTRING(T2.Date, 1, 4) FROM customers AS T1 INNER JOIN yearmonth AS T2 ON T1.CustomerID = T2.CustomerID WHERE T1.Currency = 'EUR' GROUP BY SUBSTRING(T2.Date, 1, 4) ORDER BY SUM(T2.Consumption) DESC LIMIT 1
+  pred_sql: |
+    SELECT strftime('%Y', T.Date) AS Year
+    FROM transactions_1k T
+    JOIN customers C ON T.CustomerID = C.CustomerID
+    WHERE C.Currency = 'EUR'
+    GROUP BY Year
+    ORDER BY SUM(T.Amount) DESC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '2013'
+  gold_rows: 1
+  pred_preview:
+  - - '2012'
+  pred_rows: 1
+  labels: [schema_linking]
+  notes: 'Gas use = yearmonth.Consumption; pred summed transactions_1k.Amount.'
+- case_id: bird-dev-1501
+  db_id: debit_card_specializing
+  tags:
+  - db:debit_card_specializing
+  - difficulty:moderate
+  question: Please list the countries of the gas stations with transactions taken place in June, 2013.
+  evidence: June 2013 refers to '201306'; The first 4 strings of the Date values in the yearmonth table
+    can represent year; The 5th and 6th string of the date can refer to month;
+  gold_sql: |
+    SELECT DISTINCT T2.Country FROM transactions_1k AS T1 INNER JOIN gasstations AS T2 ON T1.GasStationID = T2.GasStationID INNER JOIN yearmonth AS T3 ON T1.CustomerID = T3.CustomerID WHERE T3.Date = '201306'
+  pred_sql: |
+    SELECT DISTINCT
+      T2.Country
+    FROM transactions_1k AS T1
+    INNER JOIN gasstations AS T2
+      ON T1.GasStationID = T2.GasStationID
+    WHERE
+      strftime('%Y%m', T1.Date) = '201306';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - CZE
+  - - SVK
+  gold_rows: 2
+  pred_preview: []
+  pred_rows: 0
+  labels: [evidence_misuse]
+  notes: "Evidence points to yearmonth.Date = '201306'; pred filtered transactions_1k.Date (0 rows). Gold's customer-based join is itself odd."
+- case_id: bird-dev-1517
+  db_id: debit_card_specializing
+  tags:
+  - db:debit_card_specializing
+  - difficulty:simple
+  question: For the earliest customer, what segment did he/she have?
+  evidence: ''
+  gold_sql: |
+    SELECT T2.Segment FROM transactions_1k AS T1 INNER JOIN customers AS T2 ON T1.CustomerID = T2.CustomerID ORDER BY Date ASC LIMIT 1
+  pred_sql: |
+    SELECT Segment FROM customers ORDER BY CustomerID ASC LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - KAM
+  gold_rows: 1
+  pred_preview:
+  - - SME
+  pred_rows: 1
+  labels: [other]
+  notes: "'Earliest customer' read as lowest CustomerID instead of earliest transaction date."
+- case_id: bird-dev-159
+  db_id: financial
+  tags:
+  - db:financial
+  - difficulty:simple
+  question: List all the withdrawals in cash transactions that the client with the id 3356 makes.
+  evidence: operation = 'VYBER' refers to withdrawal in cash
+  gold_sql: |
+    SELECT T4.trans_id FROM client AS T1 INNER JOIN disp AS T2 ON T1.client_id = T2.client_id INNER JOIN account AS T3 ON T2.account_id = T3.account_id INNER JOIN trans AS T4 ON T3.account_id = T4.account_id WHERE T1.client_id = 3356 AND T4.operation = 'VYBER'
+  pred_sql: |
+    SELECT
+      T.*
+    FROM trans AS T
+    JOIN disp AS D
+      ON T.account_id = D.account_id
+    WHERE
+      D.client_id = 3356 AND T.operation = 'VYBER';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - '816173'
+  - - '816174'
+  - - '816175'
+  - - '816181'
+  - - '816185'
+  gold_rows: 140
+  pred_preview:
+  - - '816173'
+    - '2779'
+    - '1993-12-02'
+    - VYDAJ
+    - VYBER
+    - '800'
+    - '42072'
+    - None
+    - None
+    - None
+  - - '816174'
+    - '2779'
+    - '1994-12-29'
+    - VYDAJ
+    - VYBER
+    - '2400'
+    - '59207'
+    - None
+    - None
+    - None
+  - - '816175'
+    - '2779'
+    - '1995-12-05'
+    - VYDAJ
+    - VYBER
+    - '4320'
+    - '45682'
+    - None
+    - None
+    - None
+  - - '816181'
+    - '2779'
+    - '1993-11-20'
+    - VYDAJ
+    - VYBER
+    - '600'
+    - '42711'
+    - None
+    - None
+    - None
+  - - '816185'
+    - '2779'
+    - '1994-02-24'
+    - VYDAJ
+    - VYBER
+    - '3480'
+    - '40506'
+    - None
+    - None
+    - None
+  pred_rows: 140
+  labels: [output_shape]
+  notes: 'SELECT * instead of the transaction ids.'
+- case_id: bird-dev-201
+  db_id: toxicology
+  tags:
+  - db:toxicology
+  - difficulty:moderate
+  question: What is the percentage of carbon in double-bond molecules?
+  evidence: carbon refers to element = 'c'; double-bond molecules refers to bond_type = '='; percentage
+    = DIVIDE(SUM(element = 'c'), COUNT(atom_id))
+  gold_sql: |
+    SELECT CAST(COUNT(DISTINCT CASE WHEN T1.element = 'c' THEN T1.atom_id ELSE NULL END) AS REAL) * 100 / COUNT(DISTINCT T1.atom_id) FROM atom AS T1 INNER JOIN bond AS T2 ON T1.molecule_id = T2.molecule_id WHERE T2.bond_type = '='
+  pred_sql: |
+    SELECT 100.0 * SUM(CASE WHEN T1.element = 'c' THEN 1 ELSE 0 END) / COUNT(T1.atom_id)
+    FROM atom AS T1
+    JOIN molecule AS T2 ON T1.molecule_id = T2.molecule_id
+    WHERE T2.molecule_id IN (SELECT molecule_id FROM bond WHERE bond_type = '=');
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '38.698505286183014'
+  gold_rows: 1
+  pred_preview:
+  - - '38.80961092816197'
+  pred_rows: 1
+  labels: [aggregation]
+  notes: 'Near-identical result (38.81 vs 38.70); counts differ by DISTINCT handling.'
+- case_id: bird-dev-219
+  db_id: toxicology
+  tags:
+  - db:toxicology
+  - difficulty:challenging
+  question: What is the percentage of carcinogenic molecules in triple type bonds?
+  evidence: label = '+' mean molecules are carcinogenic; triple bond refers to bond_type = '#'; percentage
+    = DIVIDE(SUM(bond_type = '#') * 100, COUNT(bond_id)) as percent where label = '+'
+  gold_sql: |
+    SELECT CAST(COUNT(DISTINCT CASE WHEN T2.label = '+' THEN T2.molecule_id ELSE NULL END) AS REAL) * 100 / COUNT(DISTINCT T2.molecule_id) FROM atom AS T1 INNER JOIN molecule AS T2 ON T1.molecule_id = T2.molecule_id INNER JOIN bond AS T3 ON T2.molecule_id = T3.molecule_id WHERE T3.bond_type = '#'
+  pred_sql: |
+    SELECT (SUM(CASE WHEN T2.bond_type = '#' THEN 1 ELSE 0 END) * 100.0) / COUNT(T2.bond_id) FROM molecule AS T1 JOIN bond AS T2 ON T1.molecule_id = T2.molecule_id WHERE T1.label = '+';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '66.66666666666667'
+  gold_rows: 1
+  pred_preview:
+  - - '0.08075370121130551'
+  pred_rows: 1
+  labels: [gold_wrong]
+  notes: 'Pred implements the evidence formula literally; gold computes a different percentage.'
+- case_id: bird-dev-22
+  db_id: california_schools
+  tags:
+  - db:california_schools
+  - difficulty:simple
+  question: Which school in Contra Costa has the highest number of test takers?
+  evidence: ''
+  gold_sql: |
+    SELECT sname FROM satscores WHERE cname = 'Contra Costa' AND sname IS NOT NULL ORDER BY NumTstTakr DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1.sname
+    FROM satscores AS T1
+    JOIN schools AS T2
+      ON T1.cds = T2.CDSCode
+    WHERE
+      T2.County = 'Contra Costa'
+    ORDER BY
+      T1.NumTstTakr DESC
+    LIMIT 1;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Dougherty Valley High
+  gold_rows: 1
+  pred_preview: []
+  pred_rows: 0
+  labels: [schema_linking, join]
+  notes: 'Unneeded join to schools (returned 0 rows); satscores.cname already has the county.'
+- case_id: bird-dev-228
+  db_id: toxicology
+  tags:
+  - db:toxicology
+  - difficulty:moderate
+  question: How much of the hydrogen in molecule TR206 is accounted for? Please provide your answer as
+    a percentage with four decimal places.
+  evidence: hydrogen refers to element = 'h'; TR206 is the molecule id; percentage = DIVIDE(SUM(element
+    = 'h'), COUNT(atom_id)) as percent where molecule_id = 'TR206'
+  gold_sql: |
+    SELECT ROUND(CAST(COUNT(CASE WHEN T.element = 'h' THEN T.atom_id ELSE NULL END) AS REAL) * 100 / COUNT(T.atom_id),4) FROM atom AS T WHERE T.molecule_id = 'TR206'
+  pred_sql: |
+    SELECT CAST(SUM(CASE WHEN element = 'h' THEN 1 ELSE 0 END) AS REAL) * 100 / COUNT(*) FROM atom WHERE molecule_id = 'TR206';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '45.4545'
+  gold_rows: 1
+  pred_preview:
+  - - '45.45454545454545'
+  pred_rows: 1
+  labels: [output_shape]
+  notes: "Question asks for four decimal places; pred didn't ROUND. Correctly marked wrong."
+- case_id: bird-dev-258
+  db_id: toxicology
+  tags:
+  - db:toxicology
+  - difficulty:moderate
+  question: What are the bond type for atoms with element Tin?
+  evidence: element Tin refers to element = 'sn'; double bond refers to bond_type = ' = '; single bond
+    refers to bond_type = '-'; triple bond refers to bond_type = '#'
+  gold_sql: |
+    SELECT DISTINCT T3.bond_type FROM atom AS T1 INNER JOIN connected AS T2 ON T1.atom_id = T2.atom_id INNER JOIN bond AS T3 ON T3.bond_id = T2.bond_id WHERE T1.element = 'sn'
+  pred_sql: |
+    SELECT DISTINCT
+      T2.bond_type
+    FROM atom AS T1
+    INNER JOIN bond AS T2
+      ON T1.molecule_id = T2.molecule_id
+    INNER JOIN connected AS T3
+      ON T2.bond_id = T3.bond_id
+    WHERE
+      T1.element = 'sn';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '-'
+  gold_rows: 1
+  pred_preview:
+  - - '-'
+  - - '='
+  pred_rows: 2
+  labels: [join]
+  notes: 'Joined atom to bond via molecule (every bond in the molecule) instead of via `connected`.'
+- case_id: bird-dev-328
+  db_id: toxicology
+  tags:
+  - db:toxicology
+  - difficulty:challenging
+  question: List all the elements with double bond, consisted in molecule TR024.
+  evidence: double bond refers to bond_type = '='; element = 'cl' means Chlorine; element = 'c' means
+    Carbon; element = 'h' means Hydrogen; element = 'o' means Oxygen, element = 's' means Sulfur; element
+    = 'n' means Nitrogen, element = 'p' means Phosphorus, element = 'na' means Sodium, element = 'br'
+    means Bromine, element = 'f' means Fluorine; element = 'i' means Iodine; element = 'sn' means Tin;
+    element = 'pb' means Lead; element = 'te' means Tellurium; element = 'ca' means Calcium
+  gold_sql: |
+    SELECT T1.element FROM atom AS T1 INNER JOIN bond AS T2 ON T1.molecule_id = T2.molecule_id WHERE T1.molecule_id = 'TR024' AND T2.bond_type = '='
+  pred_sql: |
+    SELECT DISTINCT
+      T1.element
+    FROM atom AS T1
+    JOIN connected AS T2
+      ON T1.atom_id = T2.atom_id
+    JOIN bond AS T3
+      ON T2.bond_id = T3.bond_id
+    WHERE
+      T1.molecule_id = 'TR024' AND T3.bond_type = '=';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - c
+  - - c
+  - - o
+  - - o
+  - - s
+  gold_rows: 76
+  pred_preview:
+  - - c
+  - - o
+  pred_rows: 2
+  labels: [gold_wrong]
+  notes: 'Gold lists every atom of molecules with any double bond (76 rows, duplicates); pred lists elements actually in double bonds.'
+- case_id: bird-dev-359
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:simple
+  question: What is the type of the card "Ancestor's Chosen" as originally printed?
+  evidence: Ancestor's Chosen' is the name of card; type of the card as originally printed refers to originaltype;
+  gold_sql: |
+    SELECT originalType FROM cards WHERE name = 'Ancestor''s Chosen' AND originalType IS NOT NULL
+  pred_sql: |
+    SELECT originalType FROM cards WHERE name = 'Ancestor''s Chosen';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Creature - Human Cleric
+  - - Creature - Cleric
+  - - Creature — Human Cleric
+  gold_rows: 3
+  pred_preview:
+  - - Creature - Human Cleric
+  - - None
+  - - Creature - Cleric
+  - - Creature — Human Cleric
+  pred_rows: 4
+  labels: [filter_logic]
+  notes: "Didn't exclude NULL originalType; one extra NULL row."
+- case_id: bird-dev-36
+  db_id: california_schools
+  tags:
+  - db:california_schools
+  - difficulty:challenging
+  question: Under whose administration is the school with the highest number of students scoring 1500
+    or more on the SAT? Indicate their full names.
+  evidence: full name means first name, last name; There are at most 3 administrators for each school;
+    SAT Scores are greater or equal to 1500 refers to NumGE1500
+  gold_sql: |
+    SELECT T2.AdmFName1, T2.AdmLName1, T2.AdmFName2, T2.AdmLName2, T2.AdmFName3, T2.AdmLName3 FROM satscores AS T1 INNER JOIN schools AS T2 ON T1.cds = T2.CDSCode ORDER BY T1.NumGE1500 DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      AdmFName1 || ' ' || AdmLName1 AS Administrator1,
+      AdmFName2 || ' ' || AdmLName2 AS Administrator2,
+      AdmFName3 || ' ' || AdmLName3 AS Administrator3
+    FROM schools
+    WHERE CDSCode = (
+      SELECT cds
+      FROM satscores
+      ORDER BY NumGE1500 DESC
+      LIMIT 1
+    );
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - Michelle
+    - King
+    - None
+    - None
+    - None
+    - None
+  gold_rows: 1
+  pred_preview:
+  - - Michelle King
+    - None
+    - None
+  pred_rows: 1
+  labels: [output_shape, gold_wrong]
+  notes: 'Concatenated full names vs separate first/last columns; evidence defines full name as first + last. Both defensible.'
+- case_id: bird-dev-360
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:moderate
+  question: 'cards are not directly linked to language but through table ''set''. you need to add set
+    in covered table & rephrase your question
+
+    What are the languages available for the set that card ''Angel of Mercy'' is in?'
+  evidence: Angel of Mercy' is the name of card;
+  gold_sql: |
+    SELECT language FROM set_translations WHERE id IN ( SELECT id FROM cards WHERE name = 'Angel of Mercy' )
+  pred_sql: |
+    SELECT DISTINCT
+      st.language
+    FROM set_translations st
+    JOIN sets s ON st.setCode = s.code
+    JOIN cards c ON c.setCode = s.code
+    WHERE
+      c.name = 'Angel of Mercy';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - Chinese Traditional
+  - - Chinese Simplified
+  gold_rows: 2
+  pred_preview:
+  - - Chinese Simplified
+  - - Chinese Traditional
+  - - French
+  - - German
+  - - Italian
+  pred_rows: 10
+  labels: [gold_wrong]
+  notes: 'Question text contains an annotator note; gold joins set_translations.id to cards.id (meaningless). Pred is correct.'
+- case_id: bird-dev-406
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:simple
+  question: Lists by ID all Creature-type cards with legal status.
+  evidence: legal status refer to status = 'legal'; Goblin-type cards refer to types = 'Creature';
+  gold_sql: |
+    SELECT T1.id FROM cards AS T1 INNER JOIN rulings AS T2 ON T1.uuid = T2.uuid INNER JOIN legalities AS T3 ON T1.uuid = T3.uuid WHERE T3.status = 'Legal' AND T1.types = 'Creature'
+  pred_sql: |
+    SELECT DISTINCT
+      c.id
+    FROM cards AS c
+    JOIN legalities AS l
+      ON c.uuid = l.uuid
+    WHERE
+      c.types LIKE '%Creature%' AND l.status = 'Legal';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '16'
+  - - '16'
+  - - '16'
+  - - '16'
+  - - '16'
+  gold_rows: 100000
+  pred_preview:
+  - - '1'
+  - - '2'
+  - - '3'
+  - - '4'
+  - - '7'
+  pred_rows: 25715
+  labels: [gold_wrong, value_mismatch]
+  notes: "Gold joins rulings (fan-out: result exceeded the 100k row cap and was TRUNCATED) and uses types = 'Creature'; pred uses LIKE + DISTINCT."
+- case_id: bird-dev-431
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:challenging
+  question: Which set is not available outside of the United States and has foil cards with Japanese writing
+    on them? Please include the set ID in your response.
+  evidence: available outside of the United States refers to isForeignOnly = 1; has foil cards refers
+    to isFoilOnly = 1; with Japanese writing on them refers to language = 'Japanese'
+  gold_sql: |
+    SELECT T1.name, T1.id FROM sets AS T1 INNER JOIN set_translations AS T2 ON T1.code = T2.setCode WHERE T2.language = 'Japanese' AND T1.isFoilOnly = 1 AND T1.isForeignOnly = 0
+  pred_sql: |
+    SELECT
+      s.id
+    FROM sets AS s
+    JOIN set_translations AS st
+      ON s.code = st.setCode
+    WHERE
+      s.isForeignOnly = 0
+      AND s.isFoilOnly = 1
+      AND st.language = 'Japanese';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - Commander's Arsenal
+    - '50'
+  - - 'Premium Deck Series: Fire and Lightning'
+    - '307'
+  - - 'From the Vault: Exiled'
+    - '522'
+  - - 'From the Vault: Relics'
+    - '523'
+  - - 'From the Vault: Legends'
+    - '524'
+  gold_rows: 10
+  pred_preview:
+  - - '50'
+  - - '307'
+  - - '522'
+  - - '523'
+  - - '524'
+  pred_rows: 10
+  labels: [output_shape]
+  notes: "Missing the set name; 'include the set ID' implies name + id."
+- case_id: bird-dev-437
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:simple
+  question: Among black card borders, which card has full artwork?
+  evidence: white card borders refers to borderColor = 'white'; has full artwork refers to isFullArt =
+    1
+  gold_sql: |
+    SELECT id FROM cards WHERE borderColor = 'black' AND isFullArt = 1
+  pred_sql: |
+    SELECT name FROM cards WHERE borderColor = 'black' AND isFullArt = 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1183'
+  - - '1184'
+  - - '1185'
+  - - '1186'
+  - - '1187'
+  gold_rows: 471
+  pred_preview:
+  - - Plains
+  - - Plains
+  - - Island
+  - - Island
+  - - Swamp
+  pred_rows: 471
+  labels: [output_shape, gold_wrong]
+  notes: 'Card name (pred) vs id (gold); ambiguous.'
+- case_id: bird-dev-447
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:simple
+  question: Give the code of sets have expansion commander type?
+  evidence: code of sets refers to setCode
+  gold_sql: |
+    SELECT T2.setCode FROM sets AS T1 INNER JOIN set_translations AS T2 ON T2.setCode = T1.code WHERE T1.type = 'commander'
+  pred_sql: |
+    SELECT code FROM sets WHERE type = 'commander';
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - C13
+  - - C13
+  - - C13
+  - - C13
+  - - C13
+  gold_rows: 70
+  pred_preview:
+  - - C13
+  - - C14
+  - - C15
+  - - C16
+  - - C17
+  pred_rows: 14
+  labels: [gold_wrong]
+  notes: 'Gold joins set_translations and returns duplicates (70 rows); pred returns the 14 codes.'
+- case_id: bird-dev-46
+  db_id: california_schools
+  tags:
+  - db:california_schools
+  - difficulty:simple
+  question: Which state special schools have the highest number of enrollees from grades 1 through 12?
+  evidence: State Special Schools refers to DOC = 31; Grades 1 through 12 means K-12
+  gold_sql: |
+    SELECT T2.School FROM frpm AS T1 INNER JOIN schools AS T2 ON T1.CDSCode = T2.CDSCode WHERE T2.DOC = 31 ORDER BY T1.`Enrollment (K-12)` DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1.`School Name`,
+      T1.`Enrollment (K-12)`
+    FROM frpm AS T1
+    JOIN schools AS T2
+      ON T1.CDSCode = T2.CDSCode
+    WHERE
+      T2.DOC = '31'
+    ORDER BY
+      T1.`Enrollment (K-12)` DESC;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - California School for the Deaf-Fremont
+  gold_rows: 1
+  pred_preview:
+  - - California School for the Deaf-Fremont
+    - '410.0'
+  - - California School for the Deaf-Riverside
+    - '355.0'
+  - - California School for the Blind
+    - '60.0'
+  pred_rows: 3
+  labels: [output_shape, gold_wrong]
+  notes: 'Plural question; pred lists all 3 schools with enrollment, gold takes LIMIT 1.'
+- case_id: bird-dev-495
+  db_id: card_games
+  tags:
+  - db:card_games
+  - difficulty:simple
+  question: What was the release date for the set which card "Evacuation" in it?
+  evidence: '"Evacuation" refers to name = ''Evacuation''; release date refers to releaseDate'
+  gold_sql: |
+    SELECT T2.releaseDate FROM cards AS T1 INNER JOIN sets AS T2 ON T2.code = T1.setCode WHERE T1.name = 'Evacuation'
+  pred_sql: |
+    SELECT
+      T2.releaseDate
+    FROM cards AS T1
+    INNER JOIN sets AS T2
+      ON T1.setCode = T2.code
+    WHERE
+      T1.name = 'Evacuation'
+    LIMIT 1;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '2007-07-13'
+  - - '2001-04-11'
+  - - '2003-07-28'
+  - - '2005-07-29'
+  - - '2016-11-11'
+  gold_rows: 8
+  pred_preview:
+  - - '2007-07-13'
+  pred_rows: 1
+  labels: [output_shape]
+  notes: 'Card is in 8 sets; pred arbitrarily keeps 1 (LIMIT 1).'
+- case_id: bird-dev-533
+  db_id: codebase_community
+  tags:
+  - db:codebase_community
+  - difficulty:simple
+  question: How many users last accessed the website after 2014/9/1?
+  evidence: last accessed after 2014/9/1 refers to LastAccessDate > '2014-09-01'
+  gold_sql: |
+    SELECT COUNT(Id) FROM users WHERE date(LastAccessDate) > '2014-09-01'
+  pred_sql: |
+    SELECT count(*) FROM users WHERE LastAccessDate > '2014-09-01';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '4941'
+  gold_rows: 1
+  pred_preview:
+  - - '5146'
+  pred_rows: 1
+  labels: [gold_wrong, filter_logic]
+  notes: 'Pred uses exactly the evidence condition; gold compares date() instead.'
+- case_id: bird-dev-586
+  db_id: codebase_community
+  tags:
+  - db:codebase_community
+  - difficulty:challenging
+  question: Which user added a bounty amount of 50 to the post title mentioning variance?
+  evidence: bounty amount of 50 refers to BountyAmount = 50; user refers to DisplayName; title mentioning
+    variance refers to Title include 'variance'
+  gold_sql: |
+    SELECT T3.DisplayName, T1.Title FROM posts AS T1 INNER JOIN votes AS T2 ON T1.Id = T2.PostId INNER JOIN users AS T3 ON T3.Id = T2.UserId WHERE T2.BountyAmount = 50 AND T1.Title LIKE '%variance%'
+  pred_sql: |
+    SELECT
+      u.DisplayName
+    FROM users AS u
+    JOIN votes AS v
+      ON u.Id = v.UserId
+    JOIN posts AS p
+      ON v.PostId = p.Id
+    WHERE
+      v.BountyAmount = 50 AND p.Title LIKE '%variance%';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - chl
+    - How to combine confidence intervals for a variance component
+  - - shabbychef
+    - Unbiased estimation of covariance matrix for multiply censor
+  gold_rows: 2
+  pred_preview:
+  - - chl
+  - - shabbychef
+  pred_rows: 2
+  labels: [gold_wrong, output_shape]
+  notes: "Gold adds a Title column that isn't asked for."
+- case_id: bird-dev-600
+  db_id: codebase_community
+  tags:
+  - db:codebase_community
+  - difficulty:simple
+  question: List out all post that are related to post ID 61217 and what is the popularity of this post?
+  evidence: post related refers to RelatedPostId; popularity refers to ViewCount
+  gold_sql: |
+    SELECT T1.ViewCount FROM posts AS T1 INNER JOIN postLinks AS T2 ON T1.Id = T2.PostId WHERE T2.PostId = 61217
+  pred_sql: |
+    SELECT
+      p.Id,
+      p.ViewCount
+    FROM posts p
+    JOIN postLinks pl ON p.Id = pl.PostId
+    WHERE pl.RelatedPostId = 61217;
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '4949'
+  - - '4949'
+  - - '4949'
+  - - '4949'
+  - - '4949'
+  gold_rows: 10
+  pred_preview:
+  - - '61514'
+    - '183'
+  - - '61547'
+    - '672'
+  - - '62106'
+    - '742'
+  - - '62524'
+    - '586'
+  - - '88825'
+    - '125'
+  pred_rows: 6
+  labels: [gold_wrong]
+  notes: 'Garbled question; gold returns the same ViewCount 10 times.'
+- case_id: bird-dev-696
+  db_id: codebase_community
+  tags:
+  - db:codebase_community
+  - difficulty:simple
+  question: Count the number of posts with a tag specified as 'careers'.
+  evidence: tag specified as 'careers' refers to TagName = 'careers';
+  gold_sql: |
+    SELECT COUNT(Id) FROM tags WHERE TagName = 'careers'
+  pred_sql: |
+    SELECT
+      COUNT(*)
+    FROM posts
+    WHERE
+      tags LIKE '%<careers>%';
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1'
+  gold_rows: 1
+  pred_preview:
+  - - '22'
+  pred_rows: 1
+  labels: [gold_wrong]
+  notes: "Gold counts rows in the tags table (1); pred counts posts tagged 'careers' (22)."
+- case_id: bird-dev-698
+  db_id: codebase_community
+  tags:
+  - db:codebase_community
+  - difficulty:simple
+  question: How many comments and answers were left by the users on the post with the title 'Clustering
+    1D data'?
+  evidence: ''
+  gold_sql: |
+    SELECT CommentCount, AnswerCount FROM posts WHERE Title = 'Clustering 1D data'
+  pred_sql: |
+    SELECT
+      (SELECT COUNT(*) FROM comments WHERE PostId = p.Id) +
+      (SELECT COUNT(*) FROM posts WHERE ParentId = p.Id AND PostTypeId = 2)
+    FROM posts p
+    WHERE p.Title = 'Clustering 1D data';
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - '6'
+    - '4'
+  gold_rows: 1
+  pred_preview:
+  - - '10'
+  pred_rows: 1
+  labels: [output_shape, schema_linking]
+  notes: 'Question wants two counts; pred summed them and recomputed instead of using CommentCount/AnswerCount.'
+- case_id: bird-dev-892
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:moderate
+  question: State the driver with the most points scored. Find his full name with that points.
+  evidence: the most points scored refers to max(points); Full name of the driver refers to drivers.forename
+    and drivers.surname;
+  gold_sql: |
+    SELECT T3.forename, T3.surname, T2.points FROM races AS T1 INNER JOIN driverStandings AS T2 ON T2.raceId = T1.raceId INNER JOIN drivers AS T3 ON T3.driverId = T2.driverId ORDER BY T2.points DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      d.forename || ' ' || d.surname AS full_name,
+      SUM(r.points) AS total_points
+    FROM drivers d
+    JOIN results r ON d.driverId = r.driverId
+    GROUP BY d.driverId
+    ORDER BY total_points DESC
+    LIMIT 1;
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - Sebastian
+    - Vettel
+    - '397.0'
+  gold_rows: 1
+  pred_preview:
+  - - Lewis Hamilton
+    - '2510.0'
+  pred_rows: 1
+  labels: [evidence_misuse]
+  notes: 'Evidence says max(points); pred summed career points.'
+- case_id: bird-dev-927
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: Which driver created the fastest lap speed in a Formula_1 race? Please give both his forename
+    and surname.
+  evidence: ''
+  gold_sql: |
+    SELECT T1.forename, T1.surname FROM drivers AS T1 INNER JOIN results AS T2 ON T2.driverId = T1.driverId WHERE T2.fastestLapTime IS NOT NULL ORDER BY T2.fastestLapSpeed DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1.forename,
+      T1.surname
+    FROM drivers AS T1
+    JOIN results AS T2
+      ON T1.driverId = T2.driverId
+    ORDER BY
+      CAST(T2.fastestLapSpeed AS REAL) DESC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - Vitantonio
+    - Liuzzi
+  gold_rows: 1
+  pred_preview:
+  - - Rubens
+    - Barrichello
+  pred_rows: 1
+  labels: [gold_wrong]
+  notes: 'Gold sorts fastestLapSpeed as text; pred casts to REAL (numerically correct).'
+- case_id: bird-dev-94
+  db_id: financial
+  tags:
+  - db:financial
+  - difficulty:challenging
+  question: List out the account numbers of female clients who are oldest and has lowest average salary,
+    calculate the gap between this lowest average salary with the highest average salary?
+  evidence: Female means gender = 'F'; A11 refers to average salary; Gap = highest average salary - lowest
+    average salary; If the person A's birthdate > B's birthdate, it means that person B is order than
+    person A.
+  gold_sql: |
+    SELECT T1.account_id , ( SELECT MAX(A11) - MIN(A11) FROM district ) FROM account AS T1 INNER JOIN district AS T2 ON T1.district_id = T2.district_id INNER JOIN disp AS T3 ON T1.account_id = T3.account_id INNER JOIN client AS T4 ON T3.client_id = T4.client_id WHERE T2.district_id = ( SELECT district_id FROM client WHERE gender = 'F' ORDER BY birth_date ASC LIMIT 1 ) ORDER BY T2.A11 DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      T1.account_id,
+      (SELECT MAX(A11) FROM district) - (SELECT MIN(A11) FROM district) AS salary_gap
+    FROM disp AS T1
+    JOIN client AS T2 ON T1.client_id = T2.client_id
+    JOIN district AS T3 ON T2.district_id = T3.district_id
+    WHERE T2.gender = 'F'
+      AND T2.birth_date = (SELECT MIN(birth_date) FROM client WHERE gender = 'F')
+      AND T3.A11 = (SELECT MIN(A11) FROM district);
+  comparator: row_count
+  pred_error: null
+  gold_preview:
+  - - '6'
+    - '4431'
+  gold_rows: 1
+  pred_preview: []
+  pred_rows: 0
+  labels: [filter_logic, gold_wrong]
+  notes: 'Pred requires oldest female AND lowest-salary district at once (0 rows); question is garbled.'
+- case_id: bird-dev-953
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: How many French constructors have a lap number of over 50?
+  evidence: lap numbers of over 50 refers to laps > 50;
+  gold_sql: |
+    SELECT COUNT(DISTINCT T2.constructorId) FROM results AS T1 INNER JOIN constructors AS T2 on T1.constructorId = T2.constructorId WHERE T1.laps > 50 AND T2.nationality = 'French'
+  pred_sql: |
+    SELECT
+      count(DISTINCT T2.constructorId)
+    FROM lapTimes AS T1
+    INNER JOIN results AS T2
+      ON T1.raceId = T2.raceId AND T1.driverId = T2.driverId
+    INNER JOIN constructors AS T3
+      ON T2.constructorId = T3.constructorId
+    WHERE
+      T3.nationality = 'French' AND T1.lap > 50;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '11'
+  gold_rows: 1
+  pred_preview:
+  - - '3'
+  pred_rows: 1
+  labels: [schema_linking, evidence_misuse]
+  notes: 'Used lapTimes.lap instead of results.laps (evidence: laps > 50).'
+- case_id: bird-dev-958
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:moderate
+  question: Which driver has the fastest lap time? Please give their forenames and surnames.
+  evidence: ''
+  gold_sql: |
+    SELECT T2.forename, T2.surname, T1.fastestLapTime FROM results AS T1 INNER JOIN drivers AS T2 on T1.driverId = T2.driverId WHERE T1.fastestLapTime IS NOT NULL ORDER BY T1.fastestLapTime ASC LIMIT 1
+  pred_sql: |
+    SELECT
+      d.forename,
+      d.surname
+    FROM drivers d
+    JOIN results r ON d.driverId = r.driverId
+    WHERE r.fastestLapTime IS NOT NULL AND r.fastestLapTime != ''
+    ORDER BY r.fastestLapTime ASC
+    LIMIT 1;
+  comparator: column_count
+  pred_error: null
+  gold_preview:
+  - - Lewis
+    - Hamilton
+    - '1:07.411'
+  gold_rows: 1
+  pred_preview:
+  - - Lewis
+    - Hamilton
+  pred_rows: 1
+  labels: [gold_wrong, output_shape]
+  notes: "Gold adds a fastestLapTime column that isn't asked for."
+- case_id: bird-dev-963
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:moderate
+  question: How many French drivers who obtain the laptime less than 02:00.00?
+  evidence: lap time less than 02:00.00 refers to seconds < 120;
+  gold_sql: |
+    SELECT COUNT(T1.driverId) FROM drivers AS T1 INNER JOIN lapTimes AS T2 on T1.driverId = T2.driverId WHERE T1.nationality = 'French' AND (CAST(SUBSTR(T2.time, 1, 2) AS INTEGER) * 60 + CAST(SUBSTR(T2.time, 4, 2) AS INTEGER) + CAST(SUBSTR(T2.time, 7, 2) AS REAL) / 1000) < 120
+  pred_sql: |
+    SELECT
+      COUNT(DISTINCT T1.driverId)
+    FROM drivers AS T1
+    JOIN lapTimes AS T2
+      ON T1.driverId = T2.driverId
+    WHERE
+      T1.nationality = 'French' AND T2.milliseconds < 120000;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '24465'
+  gold_rows: 1
+  pred_preview:
+  - - '9'
+  pred_rows: 1
+  labels: [gold_wrong, aggregation]
+  notes: "'How many drivers': gold counts lap rows (24,465), pred distinct drivers (9)."
+- case_id: bird-dev-979
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: What race number has the most finishers?
+  evidence: finisher refers to time is not null;
+  gold_sql: |
+    SELECT raceId FROM results GROUP BY raceId ORDER BY COUNT(time IS NOT NULL) DESC LIMIT 1
+  pred_sql: |
+    SELECT
+      r.round
+    FROM races r
+    JOIN results res ON r.raceId = res.raceId
+    WHERE res.time IS NOT NULL
+    GROUP BY r.round
+    ORDER BY COUNT(*) DESC
+    LIMIT 1;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '800'
+  gold_rows: 1
+  pred_preview:
+  - - '3'
+  pred_rows: 1
+  labels: [schema_linking, gold_wrong]
+  notes: "'Race number' read as round (across seasons) instead of raceId; gold's COUNT(time IS NOT NULL) counts every row."
+- case_id: bird-dev-987
+  db_id: formula_1
+  tags:
+  - db:formula_1
+  - difficulty:simple
+  question: What is the average fastest lap time of the top 10 drivers in the 2006 United States Grand
+    Prix?
+  evidence: top 10 refers to rank <11; AVG(fastestLapTime);
+  gold_sql: |
+    SELECT AVG(T1.fastestLapTime) FROM results AS T1 INNER JOIN races AS T2 on T1.raceId = T2.raceId WHERE T1.rank < 11 AND T2.year = 2006 AND T2.name = 'United States Grand Prix'
+  pred_sql: |
+    SELECT
+      AVG(r.milliseconds)
+    FROM results r
+    JOIN races ra ON r.raceId = ra.raceId
+    JOIN circuits c ON ra.circuitId = c.circuitId
+    WHERE ra.year = 2006
+      AND ra.name = 'United States Grand Prix'
+      AND r.rank BETWEEN 1 AND 10;
+  comparator: values
+  pred_error: null
+  gold_preview:
+  - - '1.0'
+  gold_rows: 1
+  pred_preview:
+  - - '5694050.0'
+  pred_rows: 1
+  labels: [schema_linking, gold_wrong]
+  notes: 'results.milliseconds is total race time, not fastest lap; gold averages a text column (=1.0), so no answer can score.'

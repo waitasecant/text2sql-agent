@@ -1,0 +1,83 @@
+{
+  "run": {
+    "run_id": "20261230-123332-9ce42e",
+    "name": "bird-tune-gemini-3.1-flash-lite-zeroshot",
+    "started_at": "2026-12-30 12:33:32.613438+00:00",
+    "finished_at": "2026-12-30 12:48:46.394561+00:00",
+    "git_sha": "905aecde2948965b916303e51e4257aae1afcca7",
+    "git_dirty": false,
+    "config_hash": "e78963fc0af2bc3f",
+    "config": {
+      "concurrency": 4,
+      "dataset": "data/evals/bird_dev.jsonl",
+      "dataset_sha256": "93062ad9d92364d1fade9b7db8ad4e322cc23b8e5a93a690bad5c19e4012f755",
+      "limit": null,
+      "metrics": [
+        "ex_bird",
+        "ex_strict",
+        "executed"
+      ],
+      "name": "bird-tune-gemini-3.1-flash-lite-zeroshot",
+      "scorer": "text2sql.eval_task:build_scorer",
+      "scorer_params": {
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "gold_timeout_s": 300,
+        "max_rows": 100000
+      },
+      "splits": [
+        "tune"
+      ],
+      "task": "text2sql.eval_task:build_task",
+      "task_params": {
+        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "db_path": "data/bird/dev/dev_databases/{db_id}/{db_id}.sqlite",
+        "engine": "sqlite",
+        "max_rows": 100000,
+        "model": "gemini-3.1-flash-lite",
+        "pred_timeout_s": 30,
+        "rpm": 15,
+        "sample_rows": 3,
+        "sampling": {
+          "max_tokens": 8192,
+          "temperature": 0
+        },
+        "use_evidence": true
+      }
+    },
+    "n_cases": 200
+  },
+  "summary": {
+    "n": 200,
+    "errors": 0,
+    "metrics": {
+      "ex_bird": {
+        "mean": 0.64,
+        "ci95": [
+          0.575,
+          0.705
+        ]
+      },
+      "ex_strict": {
+        "mean": 0.61,
+        "ci95": [
+          0.54,
+          0.675
+        ]
+      },
+      "executed": {
+        "mean": 1.0,
+        "ci95": [
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "latency_p50_ms": 1018.905,
+    "latency_p95_ms": 2114.5644999999977,
+    "input_tokens": 497830,
+    "output_tokens": 12147,
+    "cost_usd": 0.135809875,
+    "cost_per_1k_usd": 0.679049375
+  }
+}

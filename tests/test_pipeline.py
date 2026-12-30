@@ -8,7 +8,8 @@ import pytest
 from evalcore import Case, ResponseCache
 from openai import AsyncOpenAI
 
-from text2sql.eval_task import ExecutionAccuracyScorer, Text2SqlTask
+from text2sql.engines import ExecResult
+from text2sql.eval_task import ExecutionAccuracyScorer, GoldError, Text2SqlOutput, Text2SqlTask
 from text2sql.generate import SqlGenerator, extract_sql
 from text2sql.llm import AsyncLoggedClient, Price, PriceTable
 from text2sql.retry import QuotaExhausted
@@ -110,6 +111,23 @@ def shop_db(tmp_path: Path) -> Path:
     con.commit()
     con.close()
     return path
+
+
+def test_truncated_gold_result_makes_case_unscoreable(tmp_path: Path, shop_db: Path) -> None:
+    params = {
+        "engine": "sqlite",
+        "db_path": str(shop_db.parent.parent / "{db_id}" / "{db_id}.sqlite"),
+        "gold_cache_path": str(tmp_path / "gold.sqlite"),
+        "max_rows": 2,
+    }
+    case = Case(
+        id="q",
+        input={"question": "all orders", "db_id": "shop"},
+        expected={"sql": "SELECT id FROM orders"},
+    )
+    pred = ExecResult(columns=["id"], rows=[(1,), (2,)], truncated=True)
+    with pytest.raises(GoldError, match="unscoreable"):
+        asyncio.run(ExecutionAccuracyScorer(params)(case, Text2SqlOutput("SELECT id", pred)))
 
 
 @pytest.mark.parametrize(

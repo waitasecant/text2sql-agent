@@ -202,6 +202,9 @@ class ExecutionAccuracyScorer:
         gold = await asyncio.to_thread(self._gold, path, gold_sql)
         if not gold.ok:
             raise GoldError(f"gold SQL failed ({gold.error_kind}): {gold.error}")
+        if gold.truncated:
+            # A truncated gold result can't be compared fairly: the case is unscoreable.
+            raise GoldError(f"gold result exceeds max_rows={self.max_rows}; case is unscoreable")
         pred = output.pred
         details: dict[str, Any] = {"gold_rows": len(gold.rows), "gold_truncated": gold.truncated}
         if not pred.ok:

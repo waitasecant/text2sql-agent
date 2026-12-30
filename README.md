@@ -2,7 +2,7 @@
 
 Ask a business question in plain English; the agent writes SQL, runs it safely, fixes its own errors and explains the answer. Evaluated by **execution accuracy (EX)**: does the predicted query return the same result as the gold query?
 
-**Status: M1 (baseline + eval loop).** Numbers below are the zero-shot baselines that later milestones must beat. Same prompt for every model: CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0.
+**Status: M1 complete (baseline + eval loop + error analysis).** Numbers below are the zero-shot baselines that later milestones must beat. Same prompt for every model: CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0.
 
 **BIRD dev `test` (n=400)**
 
@@ -32,6 +32,25 @@ Ask a business question in plain English; the agent writes SQL, runs it safely, 
 **Main failure (small model):** 150 of 400 BIRD failures (38%) are *"no such column"*: Qwen invents column names, e.g. `FRPM_Count_Ages_5_17` for `` `FRPM Count (Ages 5-17)` ``. On TPC-DS's 24-table, 10.8k-token schema, it mixes up columns across tables. Schema linking (M2) is the next lever.
 
 **Comparator gap:** BIRD-official EX is 2.7–3.8 points above strict EX on the same predictions, because it ignores duplicate rows and row order. Strict EX is the one later used as the RL reward.
+
+**Main model: Gemini 3.1 Flash-Lite**, chosen on `tune`, not `test` ([ADR 0003](docs/decisions/0003-model-selection-on-tune.md)): it ties 3.5 Flash-Lite on quality (+3.0 points, p = 0.29) but is 25% cheaper with less than half the p95 latency.
+
+## Error analysis (M1)
+50 of the main model's 72 failures on BIRD `tune`, read and labelled by hand ([labels](evals/error_analysis/bird-tune-gemini-3.1-flash-lite-zeroshot.yaml)):
+
+| Primary cause | Share | Typical case |
+|---|---|---|
+| **Gold answer wrong**; prediction correct or defensible | **44%** | gold counts lab-test rows for "how many patients"; sorts times stored as text; contradicts its own evidence hint |
+| Output shape (right logic, different columns or rows) | 24% | name vs id; concatenated full name; missing `ROUND(…, 4)`; arbitrary `LIMIT 1` |
+| Schema linking | 10% | "gas use" summed from transaction amounts instead of `Consumption` |
+| Evidence misuse / filter logic / value mismatch | 16% | `= 'Education'` instead of `LIKE '%Education%'` |
+| Aggregation, join, other | 6% | |
+
+**What it changes:**
+- **BIRD EX understates strong models.** About a third of Flash-Lite's measured failures are genuine errors, so its improvements can't be measured reliably on BIRD alone.
+- **M2 still comes first:** it targets the failures that *are* real, Qwen's invented columns and TPC-DS business definitions.
+- **The curated TPC-DS set becomes the main decision set**, grown to ~60 questions during M2.
+- **For P3:** noisy gold means a noisy RL reward, so training pairs need filtering.
 
 ## How it works (M1)
 ```

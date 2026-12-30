@@ -58,3 +58,23 @@ One entry per real failure. This becomes the README's "Failure analysis" section
 - **Symptom:** `.llmlogs/calls.jsonl` contained one line of NUL bytes.
 - **Root cause:** the process was killed mid-write when the earlier run was interrupted; the filesystem kept a zero-filled block.
 - **Fix:** removed the line; `make costs` now skips malformed lines (`ignore_errors`).
+
+## 2026-12-30 — 44% of the main model's "failures" are wrong gold answers
+- **Symptom:** Gemini 3.1 Flash-Lite fails 72 of 200 BIRD `tune` questions, but many predictions looked correct on inspection.
+- **Detected by:** manual error analysis of 50 sampled failures (`evals/error_analysis/bird-tune-gemini-3.1-flash-lite-zeroshot.yaml`).
+- **Root cause:** 22 of 50 failures (44%) are BIRD label errors where the prediction is correct or defensible. Patterns:
+  - gold counts rows instead of entities ("how many patients" → lab-test rows);
+  - gold sorts numbers stored as text (`'1:07.411'`);
+  - gold contradicts its own evidence hint;
+  - gold adds columns the question doesn't ask for;
+  - gold joins on meaningless keys.
+  
+  Another 12 (24%) are "output shape": right logic, different but often defensible column choice (name vs id, concatenated vs separate names).
+- **Consequence:** BIRD EX understates strong models; Flash-Lite's genuine error rate is roughly a third of its measured failures. Improvements to the strong model can't be measured reliably on BIRD alone. Decisions from M2 on lean on the curated TPC-DS set and on Qwen (whose failures are real: invented columns). For P3, noisy gold means a noisy RL reward, so training pairs need filtering.
+- **Regression guard:** labels are committed; later analyses reuse the same categories so the distribution can be compared.
+
+## 2026-12-30 — Gold results truncated at the row cap were still compared
+- **Symptom:** case `bird-dev-406`'s gold query fans out through an unnecessary join to >100,000 rows, and the scorer compared the truncated result.
+- **Detected by:** error analysis (`gold_rows: 100000` exactly).
+- **Fix:** a truncated gold result now makes the case an error ("unscoreable") instead of a miss. It affects 2 of 1,534 BIRD dev questions (found when executing all gold SQL). Committed baselines were scored before the fix; the effect is at most 1 question per run.
+- **Regression guard:** `test_truncated_gold_result_makes_case_unscoreable`.
