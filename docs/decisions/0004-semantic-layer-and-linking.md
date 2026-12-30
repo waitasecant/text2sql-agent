@@ -31,4 +31,4 @@ Prompts are also large: the full TPC-DS schema is ~10.8k tokens per question. We
   - Flash-Lite `tune` 72% → 100% (p = 0.016); `test` 74.3% → 88.6%.
   - Prompts ~3.4× smaller.
 - **BIRD (small schemas):** no effect for Qwen in the pre-registered `reserve` comparison (+1.5, p = 0.39). The Flash-Lite `tune` comparison decides BIRD's default.
-- **`described` mode** (all tables + descriptions) helps Flash-Lite on TPC-DS (72% → 96% on `tune`) but costs ~40% more tokens than `full`. `linked` gets the same or better accuracy with ~3.5× fewer tokens than `described`.
+- **`described` mode** (all tables + descriptions) helps Flash-Lite on TPC-DS (72% → 96% on `tune`) but costs ~40% more tokens than `full`. `linked` gets the same or better accuracy with ~5× fewer tokens than `described` (91k vs 455k input tokens for 25 questions).
