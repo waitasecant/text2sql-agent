@@ -16,7 +16,7 @@ Task-only params:
     semantic_path (overlay template, e.g. data/semantic/bird/{db_id}.yaml),
     link_top_k (default 20), link_column_mode (selected|all), link_values (default true),
     describe (default true: include semantic-layer descriptions as column comments),
-    repair_checks (M4; list of error|empty|null; default [] = no model repair),
+    repair_checks (M4; list of error|empty|all_null; default [] = no model repair),
     repair_deterministic (default false: fix wrong-alias "no such column" without a model call),
     repair_hints (default true: add schema-grounded hints to "no such column" feedback),
     repair_max_rounds (default 2)

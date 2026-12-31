@@ -101,8 +101,8 @@ def test_column_hint_suggests_similar_names(layer: SemanticLayer) -> None:
         (ExecResult(error="no such column: x"), ("error",), "error"),
         (ExecResult(error="no such column: x"), ("empty",), None),
         (ExecResult(columns=["a"], rows=[]), ("error", "empty"), "empty"),
-        (ExecResult(columns=["a"], rows=[(None,), (None,)]), ("null",), "null"),
-        (ExecResult(columns=["a"], rows=[(1,)]), ("error", "empty", "null"), None),
+        (ExecResult(columns=["a"], rows=[(None,), (None,)]), ("all_null",), "all_null"),
+        (ExecResult(columns=["a"], rows=[(1,)]), ("error", "empty", "all_null"), None),
     ],
 )
 def test_diagnose(pred: ExecResult, checks: tuple, kind: str | None) -> None:

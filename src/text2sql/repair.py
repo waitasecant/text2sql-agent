@@ -23,8 +23,9 @@ from sqlglot.errors import SqlglotError
 from text2sql.engines import ExecResult
 from text2sql.semantic import SemanticLayer
 
-Check = Literal["error", "empty", "null"]
-CHECKS: tuple[Check, ...] = ("error", "empty", "null")
+Check = Literal["error", "empty", "all_null"]
+# Not "null": YAML would parse a bare null in a config list as None.
+CHECKS: tuple[Check, ...] = ("error", "empty", "all_null")
 
 # SQLite: "no such column: T1.x" / "no such column: x".
 # DuckDB: 'Table "t1" does not have a column named "x"' / 'Referenced column "x" not found'.
@@ -54,8 +55,8 @@ def diagnose(pred: ExecResult, checks: tuple[Check, ...] | list[Check]) -> Issue
         if "empty" in checks:
             return Issue("empty", "The query ran without error but returned no rows.")
         return None
-    if "null" in checks and all(v is None for row in pred.rows for v in row):
-        return Issue("null", "The query ran but every value in the result is NULL.")
+    if "all_null" in checks and all(v is None for row in pred.rows for v in row):
+        return Issue("all_null", "The query ran but every value in the result is NULL.")
     return None
 
 
@@ -162,7 +163,7 @@ def repair_feedback(issue: Issue, hint: str | None) -> str:
         text = issue.message
     if hint:
         text += f"\n{hint}"
-    if issue.kind in ("empty", "null"):
+    if issue.kind in ("empty", "all_null"):
         text += (
             "\nIf the question expects an answer, check the filter values (exact spelling and"
             " case of stored text, date formats), the join conditions, and whether a filter is"

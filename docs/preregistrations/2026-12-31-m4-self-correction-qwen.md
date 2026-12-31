@@ -33,3 +33,6 @@ Per row: EX, extra model calls per question, and added latency. Row 2 vs 3 isola
 
 ## Flash-Lite
 Not tested here. Offline it never errors on tune. Empty/NULL results fire on 4.5% of questions, all wrong, so repair could add at most +4.5 points. That's a later, separately pre-registered test, after the Flash-Lite reserve linking runs free up quota.
+
+## Deviations (recorded as they happen)
+- **2026-12-31:** the decision arm first crashed at startup because YAML parses the bare `null` in `[error, empty, null]` as `None`; validation rejected it before any case ran. The check was renamed `all_null` with identical behaviour, and the arm was re-run. Nothing else changed.
