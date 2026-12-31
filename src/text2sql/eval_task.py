@@ -15,7 +15,11 @@ Task-only params:
         | linked (semantic layer, only linked tables/columns + matched terms and values),
     semantic_path (overlay template, e.g. data/semantic/bird/{db_id}.yaml),
     link_top_k (default 20), link_column_mode (selected|all), link_values (default true),
-    describe (default true: include semantic-layer descriptions as column comments)
+    describe (default true: include semantic-layer descriptions as column comments),
+    repair_checks (M4; list of error|empty|null; default [] = no model repair),
+    repair_deterministic (default false: fix wrong-alias "no such column" without a model call),
+    repair_hints (default true: add schema-grounded hints to "no such column" feedback),
+    repair_max_rounds (default 2)
 Scorer-only params:
     gold_timeout_s (default 300), gold_cache_path
 """
@@ -33,7 +37,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from evalcore import Case, ResponseCache, Score, TaskResult
+from evalcore import Case, ResponseCache, Score, TaskResult, Usage
 from openai import AsyncOpenAI
 
 from text2sql.compare import bird_official_match, is_ordered, strict_match
@@ -41,6 +45,14 @@ from text2sql.engines import DuckDBEngine, ExecResult, SQLiteEngine, open_engine
 from text2sql.generate import SqlGenerator, build_messages
 from text2sql.linking import SchemaLinker
 from text2sql.llm import AsyncLoggedClient, PriceTable
+from text2sql.repair import (
+    CHECKS,
+    column_hint,
+    diagnose,
+    fix_column_qualifier,
+    rank,
+    repair_feedback,
+)
 from text2sql.retry import Pacer
 from text2sql.schema import render_schema, render_semantic
 from text2sql.semantic import SemanticLayer
@@ -65,6 +77,17 @@ class Text2SqlOutput:
 
 def _preview(rows: list[tuple[Any, ...]], n: int = 5) -> list[list[str]]:
     return [[str(v)[:80] for v in r] for r in rows[:n]]
+
+
+def _add_usage(a: Usage, b: Usage) -> Usage:
+    def add(x: float | None, y: float | None) -> Any:
+        return None if x is None or y is None else x + y
+
+    return Usage(
+        input_tokens=add(a.input_tokens, b.input_tokens),
+        output_tokens=add(a.output_tokens, b.output_tokens),
+        cost_usd=add(a.cost_usd, b.cost_usd),
+    )
 
 
 class Text2SqlTask:
@@ -107,6 +130,13 @@ class Text2SqlTask:
         self.link_column_mode = params.get("link_column_mode", "selected")
         self.link_values: bool = params.get("link_values", True)
         self.describe: bool = params.get("describe", True)
+        self.repair_checks = tuple(params.get("repair_checks", ()))
+        unknown = set(self.repair_checks) - set(CHECKS)
+        if unknown:
+            raise ValueError(f"unknown repair_checks {sorted(unknown)}")
+        self.repair_deterministic: bool = params.get("repair_deterministic", False)
+        self.repair_hints: bool = params.get("repair_hints", True)
+        self.repair_max_rounds: int = params.get("repair_max_rounds", 2)
         self._layers: dict[str, SemanticLayer] = {}
         self._linkers: dict[str, SchemaLinker] = {}
         self._build_lock = threading.Lock()
@@ -192,8 +222,16 @@ class Text2SqlTask:
         pred = await asyncio.to_thread(
             engine.execute, gen.sql, timeout_s=self.timeout_s, max_rows=self.max_rows
         )
+        sql, usage = gen.sql, gen.usage
+        latency_ms = gen.llm_latency_ms + pred.elapsed_ms
+        initial = {"sql": gen.sql, "ok": pred.ok, "rows": len(pred.rows)}
+        trace: list[dict[str, Any]] = []
+        if self.repair_checks or self.repair_deterministic:
+            sql, pred, usage, latency_ms, trace = await self._repair(
+                case, path, messages, gen.text, sql, pred, usage, latency_ms
+            )
         record = {
-            "sql": gen.sql,
+            "sql": sql,
             "raw_text": gen.text[:4000],
             "llm_latency_ms": gen.llm_latency_ms,
             "finish_reason": gen.finish_reason,
@@ -211,14 +249,73 @@ class Text2SqlTask:
             "schema_chars": len(schema),
             "link": link_details,
         }
+        if trace:
+            record["initial"] = initial
+            record["repair"] = trace
         return TaskResult(
-            output=Text2SqlOutput(gen.sql, pred),
+            output=Text2SqlOutput(sql, pred),
             record=record,
-            usage=gen.usage,
+            usage=usage,
             cached=gen.cached,
-            # Generation (last attempt only, no back-off waits) + execution.
-            latency_ms=gen.llm_latency_ms + pred.elapsed_ms,
+            # Generation (last attempt only, no back-off waits) + execution, incl. repair rounds.
+            latency_ms=latency_ms,
         )
+
+    async def _repair(
+        self,
+        case: Case,
+        path: str,
+        messages: list[dict[str, str]],
+        text: str,
+        sql: str,
+        pred: ExecResult,
+        usage: Usage,
+        latency_ms: float,
+    ) -> tuple[str, ExecResult, Usage, float, list[dict[str, Any]]]:
+        """Up to ``repair_max_rounds`` fixes while a check fires. Keeps the best result seen."""
+        engine = get_engine(self.kind, path)
+        layer = await asyncio.to_thread(self._layer, path, case.input["db_id"])
+        active = set(self.repair_checks) | ({"error"} if self.repair_deterministic else set())
+        conversation = list(messages)
+        best_sql, best_pred = sql, pred
+        trace: list[dict[str, Any]] = []
+        for round_no in range(1, self.repair_max_rounds + 1):
+            issue = diagnose(pred, tuple(active))  # type: ignore[arg-type]
+            if issue is None:
+                break
+            step: dict[str, Any] = {"round": round_no, "issue": issue.kind}
+            fixed = None
+            if self.repair_deterministic and issue.kind == "error":
+                fixed = fix_column_qualifier(sql, issue.message, layer, engine.dialect)
+            if fixed is not None:
+                step["method"] = "deterministic"
+                sql, text = fixed, f"```sql\n{fixed}\n```"
+            elif issue.kind in self.repair_checks:
+                hint = None
+                if self.repair_hints and issue.kind == "error":
+                    hint = column_hint(sql, issue.message, layer, engine.dialect)
+                conversation += [
+                    {"role": "assistant", "content": text},
+                    {"role": "user", "content": repair_feedback(issue, hint)},
+                ]
+                gen = await self.generator.generate(
+                    conversation, tags={"case": case.id, "repair_round": str(round_no)}
+                )
+                usage = _add_usage(usage, gen.usage)
+                latency_ms += gen.llm_latency_ms
+                step.update(method="model", hint=hint, cached=gen.cached)
+                sql, text = gen.sql, gen.text
+            else:
+                break
+            pred = await asyncio.to_thread(
+                engine.execute, sql, timeout_s=self.timeout_s, max_rows=self.max_rows
+            )
+            latency_ms += pred.elapsed_ms
+            step.update(sql=sql, ok=pred.ok, rows=len(pred.rows), error=(pred.error or "")[:300])
+            trace.append(step)
+            if rank(pred) >= rank(best_pred):
+                best_sql, best_pred = sql, pred
+        return best_sql, best_pred, usage, latency_ms, trace
 
     def close(self) -> None:
         self.cache.close()

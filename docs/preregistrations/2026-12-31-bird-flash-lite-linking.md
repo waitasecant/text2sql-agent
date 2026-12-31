@@ -26,3 +26,11 @@ Input tokens and cost per question, accuracy by difficulty, and per-database net
 
 ## Budget
 About 200 Flash-Lite requests for the treatment run. The control re-run should cost 0 because it is served from cache.
+
+## Result (added after the run, 2026-12-31; the plan above is unchanged)
+- **Control check passed.** A re-run of `full` at HEAD was served 200/200 from the response cache, so its prompts are byte-identical to `905aecd`. Same score (64.0%). One case (`bird-dev-406`) is unscoreable under the truncated-gold rule, in both arms.
+- **Comparison:** `full` 64.0% → `linked` 69.0%, **+5.0 points** (paired bootstrap 95% CI [1.0, 9.5]). 15 questions gained and 5 lost, McNemar exact **p = 0.041**.
+- **Decision under the rule:** *candidate only.* `full` stays the BIRD default until the reserve confirmation ([2026-12-31-bird-flash-lite-linking-reserve.md](2026-12-31-bird-flash-lite-linking-reserve.md)) decides.
+- **Descriptive only (not used to decide):**
+  - The gains are spread out: 9 of 11 databases gained and none dominates. By difficulty: simple +7/−2, moderate +8/−1, challenging +0/−2.
+  - Linked prompts were slightly *larger* than full (6,910 vs 6,435 characters on average; 4.3 tables kept per question), because linked mode adds column descriptions and BIRD's schemas are small. So any effect may come from the descriptions rather than from pruning. This run can't separate the two.
