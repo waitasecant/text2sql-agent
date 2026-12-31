@@ -111,3 +111,10 @@ One entry per real failure. This becomes the README's "Failure analysis" section
   - A newer push cancels the older run.
   - `scripts/ci_smoke_check.py` reports quota exhaustion as a warning and fails only on other errors.
 - **Regression guard:** `tests/test_ci_smoke_check.py`.
+
+## 2026-12-31 ? Pushed a commit that failed lint, despite pipefail
+- **Symptom:** commit `e0407c5` was pushed with a ruff error (line too long) and a pyright error.
+- **Detected by:** the output of the same command; CI would have caught it next.
+- **Root cause:** `set -o pipefail; make check | tail` correctly made the pipeline fail, but the commit was on the *next line* of a script without `set -e`, so it ran anyway. pipefail fixes a pipeline's exit status; it doesn't stop the script.
+- **Fix:** gate the commit on the check explicitly: `if make check > log; then git commit ...; else show log; fi`. Fix-forward commit `e4df474`; pushed history was not rewritten.
+- **Regression guard:** every commit command in this project's scripts now uses the `if make check` gate.
