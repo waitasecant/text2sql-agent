@@ -74,7 +74,7 @@ def _decline_reason(sql: str, error: str, layer: SemanticLayer, dialect: str) ->
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Measure M4 self-correction offline (tune only).")
     parser.add_argument("export", type=Path)
     parser.add_argument("--config", default="evals/configs/bird_dev.yaml")
     parser.add_argument("--rounds", type=int, default=2, help="like repair_max_rounds")
@@ -114,9 +114,8 @@ def main() -> None:
             layers[path] = SemanticLayer.from_engine(engine, db_id)
         fixed = fix_column_qualifier(record["sql"], issue.message, layers[path], engine.dialect)
         if fixed is None:
-            det[
-                f"declined_{_decline_reason(record['sql'], issue.message, layers[path], engine.dialect)}"
-            ] += 1
+            reason = _decline_reason(record["sql"], issue.message, layers[path], engine.dialect)
+            det[f"declined_{reason}"] += 1
             continue
         det["fix_applied"] += 1
         pred = engine.execute(fixed, timeout_s=30, max_rows=params["max_rows"])
