@@ -36,3 +36,9 @@ Not tested here. Offline it never errors on tune. Empty/NULL results fire on 4.5
 
 ## Deviations (recorded as they happen)
 - **2026-12-31:** the decision arm first crashed at startup because YAML parses the bare `null` in `[error, empty, null]` as `None`; validation rejected it before any case ran. The check was renamed `all_null` with identical behaviour, and the arm was re-run. Nothing else changed.
+
+## Result (added after the runs, 2026-12-31; the plan above is unchanged)
+- **Tune:** baseline (re-run from cache, identical to M1: 28.5%) ? decision configuration **39.0%, +10.5 points**, 21 fixed and 0 broken, p < 0.0001. The rule triggers the reserve confirmation.
+- **Reserve (the decision):** baseline 28.5% (all 934 answers from cache, identical case by case to the 2026-12-30 reserve run) ? **37.9%, +9.4 points**, 88 fixed and 0 broken, p ? 6?10???. **Adopted for Qwen.**
+- **Ablation (tune, descriptive):** deterministic +6.5 (exactly the offline estimate), + raw-error model repair +1.5, + grounded hints +2.0 with fewer calls, + empty / all-NULL checks +0.5. See ADR 0005.
+- **Cost:** 1.62 model calls per question on reserve (50.5% of questions get at least one repair); mean latency 1.4 s ? 2.7 s.

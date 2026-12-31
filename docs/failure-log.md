@@ -118,3 +118,10 @@ One entry per real failure. This becomes the README's "Failure analysis" section
 - **Root cause:** `set -o pipefail; make check | tail` correctly made the pipeline fail, but the commit was on the *next line* of a script without `set -e`, so it ran anyway. pipefail fixes a pipeline's exit status; it doesn't stop the script.
 - **Fix:** gate the commit on the check explicitly: `if make check > log; then git commit ...; else show log; fi`. Fix-forward commit `e4df474`; pushed history was not rewritten.
 - **Regression guard:** every commit command in this project's scripts now uses the `if make check` gate.
+
+## 2026-12-31 ? A config value of `null` silently became None
+- **Symptom:** the M4 decision arm failed at startup with `unknown repair_checks [None]`.
+- **Detected by:** the validation in `Text2SqlTask.__init__`, which rejects unknown check names. Without it, the run would have gone ahead *without* the all-NULL check, and the decision arm would have quietly been a different configuration from the pre-registered one.
+- **Root cause:** `--set 'task_params.repair_checks=[error, empty, null]'` is parsed as YAML, where a bare `null` is `None`.
+- **Fix:** the check is named `all_null`. Recorded as a deviation in the pre-registration.
+- **Lesson:** validate enumerated config values at load time, and don't choose names that YAML treats as special (`null`, `yes`, `no`, `on`, `off`).

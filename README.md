@@ -2,7 +2,9 @@
 
 Ask a business question in plain English; the agent writes SQL, runs it safely, fixes its own errors and explains the answer. Evaluated by **execution accuracy (EX)**: does the predicted query return the same result as the gold query?
 
-**Status: M2 complete (semantic layer + schema linking).** The M1 tables below are zero-shot baselines on the full schema (CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0); M2 results follow.
+**Status: M4 complete (self-correction) for the local model; M2 complete (semantic layer + schema linking).** The M1 tables below are zero-shot baselines on the full schema (CREATE TABLEs + 3 example rows, BIRD evidence included, temperature 0); M4 and M2 results follow. Every decision since 2026-12-31 is [pre-registered](docs/preregistrations/) before it's run.
+
+**M4 headline:** execution-grounded self-correction lifts Qwen2.5-Coder-1.5B on BIRD from **28.5% to 37.9%** on 934 held-out questions (pre-registered; 88 questions fixed, **0 broken**). Most of the gain comes from a deterministic fix that needs no model call.
 
 **M2 headline:** on our TPC-DS business questions (24 tables, 425 columns), the semantic layer + schema linking lifts Gemini 3.1 Flash-Lite from **74.3% to 88.6%** on unseen `test` questions (glossary-dependent questions: 66.7% → 85.2%) while cutting prompt size **3.4×** and cost per question by 17%. On BIRD's small schemas (~75 columns), linking has no measurable effect (pre-registered check on 934 held-out questions: +1.5 points, p = 0.39).
 
@@ -36,6 +38,32 @@ Ask a business question in plain English; the agent writes SQL, runs it safely, 
 **Comparator gap:** BIRD-official EX is 2.7–3.8 points above strict EX on the same predictions, because it ignores duplicate rows and row order. Strict EX is the one later used as the RL reward.
 
 **Main model: Gemini 3.1 Flash-Lite**, chosen on `tune`, not `test` ([ADR 0003](docs/decisions/0003-model-selection-on-tune.md)): it ties 3.5 Flash-Lite on quality (+3.0 points, p = 0.29) but is 25% cheaper with less than half the p95 latency.
+
+## Self-correction (M4)
+After running a query, check for an **error**, an **empty result** or an **all-NULL result**. Only then repair, using feedback from the database, never the model judging itself ([`repair.py`](src/text2sql/repair.py), [ADR 0005](docs/decisions/0005-self-correction.md)):
+1. **Deterministic alias fix:** `no such column: T1.WBC`, where `WBC` exists on exactly one joined table, is re-pointed to that table's alias. No model call.
+2. **Grounded model repair:** the model gets its query back with the database error *plus* a hint built from the schema: which tables have the column, what they're aliased as, and the join condition. For invented columns, the closest real names.
+3. **Keep the best result** across at most 2 rounds (rows > empty > error), so a bad repair is discarded.
+
+**Measured offline first** ([`scripts/eval_repair_offline.py`](scripts/eval_repair_offline.py), zero model calls): on Qwen's `tune` answers, every case a check fires on is wrong, and the deterministic fix alone predicts +6.5 points.
+
+**Ablation on BIRD `tune` (200), Qwen 1.5B.** Nested rows, fixed in advance, descriptive only:
+
+| Configuration | EX | Step gain | Model calls / question | Mean latency |
+|---|---|---|---|---|
+| Baseline (M1, full schema) | 28.5% | | 1.00 | 1.56 s |
+| + deterministic alias fix | 35.0% | **+6.5** | 1.00 | 1.49 s |
+| + model repair on errors, raw error text | 36.5% | +1.5 | 1.52 | 2.48 s |
+| + grounded hints | 38.5% | **+2.0** | 1.42 | 2.43 s |
+| + empty / all-NULL checks (pre-registered config) | 39.0% | +0.5 | 1.66 | 2.98 s |
+
+**Pre-registered confirmation on BIRD `reserve` (934):** 28.5% ? **37.9%, +9.4 points**. 88 questions fixed, 0 broken, exact McNemar p ? 6?10???.
+
+**What we learned:**
+- **Cheap structure beats model calls.** The deterministic fix gives 62% of the gain at zero cost and with no added latency.
+- **Grounded hints are better *and* cheaper than forwarding raw errors:** +2.0 points with fewer calls, because fixes land in the first round.
+- **The empty-result check barely helps a small model.** On reserve, 132 empty-result repairs produced rows only 4 times. It needs a value-aware hint, or should be dropped for latency.
+- **The main model (Flash-Lite) never errors on BIRD,** so only the empty/all-NULL checks apply. They fire on 4.5% of `tune` questions, which caps the gain at +4.5 points. That test is pending API quota.
 
 ## Semantic layer + schema linking (M2)
 **What it does** ([ADR 0004](docs/decisions/0004-semantic-layer-and-linking.md)):
@@ -71,7 +99,7 @@ Prompt size and cost (Flash-Lite, TPC-DS test): ~13.0k → **~3.8k tokens per qu
 - **Linking pays off when schemas are large.** On TPC-DS the model sees ~60 relevant columns instead of 425, plus the business definitions, and the "plausible but wrong definition" failures from M1 mostly disappear.
 - **On small schemas it doesn't matter.** BIRD databases already fit, and Qwen's main error (right column, wrong table) isn't caused by schema size.
 - **Beware the best of many variants.** The +8 on BIRD `tune` came from picking the best of six variants on 200 questions. It didn't replicate on `test` or on the pre-registered `reserve` check: a textbook winner's curse, documented in the [failure log](docs/failure-log.md).
-- **Agent configuration:** `linked` mode for large schemas (TPC-DS: selected columns, top-20, with descriptions). For BIRD the choice for the main model is pending a Flash-Lite `tune` run (quota).
+- **Agent configuration:** `linked` mode for large schemas (TPC-DS: selected columns, top-20, with descriptions). For BIRD and Flash-Lite, a pre-registered `tune` comparison gave linked +5.0 points (64.0% ? 69.0%, p = 0.041). That makes it a candidate only. The [pre-registered `reserve` confirmation](docs/preregistrations/2026-12-31-bird-flash-lite-linking-reserve.md) runs over several days of free quota; until it decides, BIRD stays on `full`.
 
 ## Error analysis (M1)
 50 of the main model's 72 failures on BIRD `tune`, read and labelled by hand ([labels](evals/error_analysis/bird-tune-gemini-3.1-flash-lite-zeroshot.yaml)):
